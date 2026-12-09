@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Bell,
   BellRing,
   CheckCircle2,
@@ -6,6 +7,7 @@ import {
   LogOut,
   MapPin,
   Phone,
+  RefreshCw,
   Save,
   Volume2,
   X,
@@ -39,8 +41,10 @@ interface AdminDashboardProps {
   repairs: RepairTicket[];
   isLoading: boolean;
   isConnected: boolean;
+  isServerMode: boolean | null;
   incomingAlert: RepairTicket | null;
   onDismissAlert: () => void;
+  onRefresh?: () => Promise<void>;
   onShopInfoUpdated: (shop: PublicShopInfo) => void;
   onUpdateRepair: (
     id: string,
@@ -59,8 +63,10 @@ export function AdminDashboard({
   repairs,
   isLoading,
   isConnected,
+  isServerMode,
   incomingAlert,
   onDismissAlert,
+  onRefresh,
   onShopInfoUpdated,
   onUpdateRepair,
   onDeleteRepair,
@@ -73,6 +79,7 @@ export function AdminDashboard({
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [toastMsg, setToastMsg] = useState<string>('');
 
   const authHeaders: Record<string, string> = {};
@@ -201,6 +208,24 @@ export function AdminDashboard({
         </div>
       )}
 
+      {/* Warning when running on static hosting (e.g. Vercel without Node backend or Cloud DB) */}
+      {isServerMode === false && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3 text-left shadow-xs"
+        >
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs sm:text-sm text-amber-950">
+            <p className="font-bold">
+              โหมดเฉพาะอุปกรณ์นี้ (ไม่พบเซิร์ฟเวอร์กลางหรือฐานข้อมูลคลาวด์)
+            </p>
+            <p className="text-amber-900 leading-relaxed">
+              ลิงก์ที่โฮสต์แบบไฟล์นิ่ง (เช่น Vercel) ไม่ได้รัน Node Server (`server.ts`) ทำให้ข้อมูลที่ลูกค้าแจ้งซ่อมจากมือถือเครื่องอื่นจะไม่ถูกส่งมาแสดงในหน้าช่างหรือ Admin — หากต้องการใช้งานข้ามเครื่องจริง กรุณาเปิดผ่านโฮสต์ที่รัน Node.js (`npm run start` เช่น Shared App URL, Render, Railway) หรือเชื่อมต่อฐานข้อมูลกลาง Firebase Firestore
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Control Top Card */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
@@ -210,7 +235,21 @@ export function AdminDashboard({
               : `หน้าสำหรับช่าง · ${shopInfo.branchName}`}
           </h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
-            <span>{isConnected ? 'เชื่อมต่อเรียลไทม์' : 'กำลังเชื่อมต่อใหม่...'}</span>
+            <span
+              className={
+                isServerMode === false
+                  ? 'text-amber-700 font-semibold'
+                  : isConnected
+                    ? 'text-emerald-700 font-medium'
+                    : 'text-slate-500'
+              }
+            >
+              {isServerMode === false
+                ? 'โหมดจำลองในเครื่องนี้'
+                : isConnected
+                  ? 'เชื่อมต่อคลาวด์เรียลไทม์ (Firebase)'
+                  : 'กำลังเชื่อมต่อฐานข้อมูลคลาวด์...'}
+            </span>
             <span aria-hidden="true">·</span>
             <span>ช่าง{shopInfo.technicianName}</span>
             <span aria-hidden="true">·</span>
@@ -221,6 +260,26 @@ export function AdminDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onRefresh && (
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={async () => {
+                setRefreshing(true);
+                try {
+                  await onRefresh();
+                  setToastMsg('อัปเดตรายการงานล่าสุดแล้ว');
+                  window.setTimeout(() => setToastMsg(''), 2000);
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              รีเฟรช
+            </button>
+          )}
           {chromePerm === 'granted' ? (
             <button
               type="button"
