@@ -116,7 +116,18 @@ export function RepairDetailsModal({
       });
     } catch (err) {
       submitLockRef.current = false;
-      setErrorText(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการส่งข้อมูล');
+      let msg = err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการส่งข้อมูล';
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (parsed && typeof parsed.error === 'string') {
+          msg = parsed.error.includes('Quota exceeded')
+            ? 'โควตาการใช้งานฐานข้อมูลวันนี้เต็มชั่วคราว กรุณาลองใหม่ภายหลัง'
+            : `ไม่สามารถบันทึกข้อมูลได้ (${parsed.error})`;
+        }
+      } catch {
+        // Keep plain error message
+      }
+      setErrorText(msg);
       setIsSubmitting(false);
     }
   };
