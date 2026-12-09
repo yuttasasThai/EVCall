@@ -4,11 +4,13 @@ import {
   BellRing,
   CheckCircle2,
   ExternalLink,
+  Loader2,
   LogOut,
   MapPin,
   Phone,
   RefreshCw,
   Save,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -44,7 +46,7 @@ interface AdminDashboardProps {
   isServerMode: boolean | null;
   incomingAlert: RepairTicket | null;
   onDismissAlert: () => void;
-  onRefresh?: () => Promise<void>;
+  onRefresh?: () => Promise<{ total: number; recovered: number } | void>;
   onShopInfoUpdated: (shop: PublicShopInfo) => void;
   onUpdateRepair: (
     id: string,
@@ -52,6 +54,7 @@ interface AdminDashboardProps {
     authHeaders: Record<string, string>,
   ) => Promise<RepairTicket>;
   onDeleteRepair: (id: string, authHeaders: Record<string, string>) => Promise<void>;
+  onClearRepairs?: (ids: string[]) => Promise<number>;
   onLogout: () => void;
 }
 
@@ -70,6 +73,7 @@ export function AdminDashboard({
   onShopInfoUpdated,
   onUpdateRepair,
   onDeleteRepair,
+  onClearRepairs,
   onLogout,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<'jobs' | 'excel' | 'settings' | 'branches' | 'source'>('jobs');
@@ -80,6 +84,8 @@ export function AdminDashboard({
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [toastMsg, setToastMsg] = useState<string>('');
 
   const authHeaders: Record<string, string> = {};
@@ -161,6 +167,29 @@ export function AdminDashboard({
       window.setTimeout(() => setToastMsg(''), 2500);
     } finally {
       setSavingId(null);
+    }
+  };
+
+  const handleConfirmClearRepairs = async () => {
+    if (!onClearRepairs || scopedRepairs.length === 0 || clearing) return;
+    setClearing(true);
+    try {
+      const targetIds = scopedRepairs.map((r) => r.id);
+      const count = await onClearRepairs(targetIds);
+      if (incomingAlert && targetIds.includes(incomingAlert.id)) {
+        onDismissAlert();
+      }
+      setNoteDrafts({});
+      setCostDrafts({});
+      setClearModalOpen(false);
+      setToastMsg(`ล้างข้อมูลแจ้งซ่อมเรียบร้อยแล้ว (${count} รายการ)`);
+      window.setTimeout(() => setToastMsg(''), 3500);
+    } catch (err) {
+      setClearModalOpen(false);
+      setToastMsg(err instanceof Error ? err.message : 'ไม่สามารถล้างข้อมูลได้ กรุณาลองใหม่');
+      window.setTimeout(() => setToastMsg(''), 4000);
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -267,9 +296,21 @@ export function AdminDashboard({
               onClick={async () => {
                 setRefreshing(true);
                 try {
-                  await onRefresh();
-                  setToastMsg('อัปเดตรายการงานล่าสุดแล้ว');
-                  window.setTimeout(() => setToastMsg(''), 2000);
+                  const res = await onRefresh();
+                  if (res && typeof res.total === 'number') {
+                    if (res.recovered > 0) {
+                      setToastMsg(
+                        `ดึงข้อมูลล่าสุดจากคลาวด์แล้ว: พบ ${res.total} รายการ (ซิงก์งานเก่าจากอุปกรณ์นี้ ${res.recovered} รายการ)`,
+                      );
+                    } else if (res.total === 0) {
+                      setToastMsg('ดึงข้อมูลล่าสุดจากคลาวด์แล้ว: ยังไม่มีรายการแจ้งซ่อมจากฝั่งลูกค้าในฐานข้อมูล');
+                    } else {
+                      setToastMsg(`ดึงข้อมูลล่าสุดจากคลาวด์แล้ว: พบ ${res.total} รายการ`);
+                    }
+                  } else {
+                    setToastMsg('อัปเดตรายการงานล่าสุดแล้ว');
+                  }
+                  window.setTimeout(() => setToastMsg(''), 4000);
                 } finally {
                   setRefreshing(false);
                 }
@@ -277,7 +318,18 @@ export function AdminDashboard({
               className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              รีเฟรช
+              ดึงข้อมูลล่าสุด
+            </button>
+          )}
+          {onClearRepairs && (
+            <button
+              type="button"
+              disabled={scopedRepairs.length === 0 || clearing}
+              onClick={() => setClearModalOpen(true)}
+              className="min-h-[40px] px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              ล้างข้อมูล ({scopedRepairs.length})
             </button>
           )}
           {chromePerm === 'granted' ? (
@@ -564,6 +616,61 @@ export function AdminDashboard({
       {/* Tab 5: Admin-Only Source Code Export */}
       {activeTab === 'source' && role === 'admin' && adminToken && (
         <SourceExportPanel adminToken={adminToken} />
+      )}
+
+      {/* Confirm Clear Data Modal (protects against accidental clicks) */}
+      {clearModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="clear-data-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !clearing) setClearModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-sm bg-white rounded-3xl border border-rose-200 shadow-2xl p-5 sm:p-6 space-y-4 text-center">
+            <div className="w-12 h-12 mx-auto rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 id="clear-data-title" className="text-base sm:text-lg font-bold text-slate-900">
+                ยืนยันการล้างข้อมูลแจ้งซ่อม
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                {role === 'admin'
+                  ? `คุณต้องการลบข้อมูลแจ้งซ่อมทั้งหมดในระบบ จำนวน ${scopedRepairs.length} รายการ ใช่หรือไม่?`
+                  : `คุณต้องการลบข้อมูลแจ้งซ่อมของ "${shopInfo.branchName}" จำนวน ${scopedRepairs.length} รายการ ใช่หรือไม่?`}
+              </p>
+              <p className="text-xs text-rose-600 font-medium">
+                หากยืนยันแล้ว ข้อมูลที่ถูกล้างจะไม่สามารถกู้คืนได้
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => setClearModalOpen(false)}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 transition-colors disabled:opacity-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={clearing}
+                onClick={() => void handleConfirmClearRepairs()}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+              >
+                {clearing ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                {clearing ? 'กำลังล้าง...' : 'ยืนยันล้างข้อมูล'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
