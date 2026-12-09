@@ -4,12 +4,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -31,6 +33,7 @@ const DEFAULT_TECH_PASSCODE = '1234';
 const DEFAULT_TECH_NAME = 'สมชาย';
 const DEFAULT_TECH_PHONE = '080-000-0000';
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+const LEGACY_LS_REPAIRS_KEY = 'ev_care_fallback_repairs_v1';
 
 let serverAvailableCache: boolean | null = null;
 let serverProbePromise: Promise<boolean> | null = null;
@@ -373,6 +376,198 @@ export async function apiDeleteRepair(
     await deleteDoc(doc(db, 'repairs', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, docPath);
+  }
+}
+
+export async function apiClearRepairs(ids: string[]): Promise<number> {
+  const uniqueIds = Array.from(
+    new Set(ids.map((id) => id.trim()).filter((id) => /^[a-zA-Z0-9_-]{3,128}$/.test(id))),
+  );
+  if (uniqueIds.length === 0) return 0;
+
+  let deletedCount = 0;
+  for (let i = 0; i < uniqueIds.length; i += 400) {
+    const chunk = uniqueIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const id of chunk) {
+      batch.delete(doc(db, 'repairs', id));
+    }
+    try {
+      await batch.commit();
+      deletedCount += chunk.length;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'repairs');
+    }
+  }
+
+  try {
+    window.localStorage.removeItem(LEGACY_LS_REPAIRS_KEY);
+  } catch {
+    // ignore storage errors
+  }
+
+  return deletedCount;
+}
+
+export async function migrateLegacyLocalRepairs(): Promise<number> {
+  if (typeof window === 'undefined') return 0;
+
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(LEGACY_LS_REPAIRS_KEY);
+  } catch {
+    return 0;
+  }
+  if (!raw) return 0;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return 0;
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    try {
+      window.localStorage.removeItem(LEGACY_LS_REPAIRS_KEY);
+    } catch {
+      // ignore
+    }
+    return 0;
+  }
+
+  let recovered = 0;
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const ticket = item as Partial<RepairTicket>;
+    const rawId = String(ticket.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+    if (rawId.length < 3) continue;
+
+    try {
+      const existingSnap = await getDoc(doc(db, 'repairs', rawId));
+      if (existingSnap.exists()) continue;
+
+      const now = new Date().toISOString();
+      const createdAt =
+        typeof ticket.createdAt === 'string' && ticket.createdAt.length >= 10
+          ? ticket.createdAt.slice(0, 40)
+          : now;
+      const updatedAt =
+        typeof ticket.updatedAt === 'string' && ticket.updatedAt.length >= 10
+          ? ticket.updatedAt.slice(0, 40)
+          : createdAt;
+
+      const vType =
+        ticket.vehicleType === 'ebike' ||
+        ticket.vehicleType === 'etrike' ||
+        ticket.vehicleType === 'emoto' ||
+        ticket.vehicleType === 'eother'
+          ? ticket.vehicleType
+          : 'eother';
+
+      const bCode = VALID_ID_REGEX.test(String(ticket.branchCode || ''))
+        ? String(ticket.branchCode)
+        : 'main';
+
+      const rawLat = Number(ticket.location?.lat);
+      const rawLng = Number(ticket.location?.lng);
+      const safeLat = Number.isFinite(rawLat) ? Math.max(-90, Math.min(90, rawLat)) : 16.5441;
+      const safeLng = Number.isFinite(rawLng) ? Math.max(-180, Math.min(180, rawLng)) : 102.1;
+
+      const initialDoc: RepairTicket = {
+        id: rawId,
+        code: String(ticket.code || `EV-OLD-${recovered + 1}`).slice(0, 40),
+        branchCode: bCode,
+        branchName: String(ticket.branchName || 'สาขาหลัก').trim().slice(0, 100) || 'สาขาหลัก',
+        vehicleType: vType,
+        vehicleLabel:
+          String(ticket.vehicleLabel || VEHICLE_LABELS[vType]).trim().slice(0, 60) ||
+          VEHICLE_LABELS[vType],
+        customerName: String(ticket.customerName || 'ลูกค้า').trim().slice(0, 100) || 'ลูกค้า',
+        phone: String(ticket.phone || '-').trim().slice(0, 30) || '-',
+        issue: String(ticket.issue || 'แจ้งซ่อมรถไฟฟ้า').trim().slice(0, 500) || 'แจ้งซ่อมรถไฟฟ้า',
+        location: {
+          lat: safeLat,
+          lng: safeLng,
+          addressNote: String(ticket.location?.addressNote || '').trim().slice(0, 240),
+          source: ticket.location?.source === 'gps' ? 'gps' : 'manual',
+        },
+        status: 'pending',
+        technicianNote: '',
+        estimatedCost: '',
+        createdAt,
+        updatedAt: createdAt,
+        statusHistory: [
+          {
+            status: 'pending',
+            timestamp: createdAt,
+            note: 'ซิงก์ข้อมูลแจ้งซ่อมเดิมเข้าระบบคลาวด์',
+          },
+        ],
+      };
+
+      await setDoc(doc(db, 'repairs', rawId), initialDoc);
+
+      const hasUpdates =
+        (ticket.status && ticket.status !== 'pending') ||
+        Boolean(ticket.technicianNote) ||
+        Boolean(ticket.estimatedCost);
+
+      if (hasUpdates) {
+        const nextStatus =
+          ticket.status && REPAIR_STATUS_STEPS.some((s) => s.id === ticket.status)
+            ? ticket.status
+            : 'pending';
+        const historyList =
+          Array.isArray(ticket.statusHistory) && ticket.statusHistory.length > 0
+            ? ticket.statusHistory.slice(-30)
+            : initialDoc.statusHistory;
+        await updateDoc(doc(db, 'repairs', rawId), {
+          status: nextStatus,
+          technicianNote: String(ticket.technicianNote || '').trim().slice(0, 300),
+          estimatedCost: String(ticket.estimatedCost || '').trim().slice(0, 40),
+          updatedAt,
+          statusHistory: historyList,
+        });
+      }
+
+      recovered += 1;
+    } catch {
+      // Skip malformed legacy item without interrupting remaining items
+    }
+  }
+
+  try {
+    window.localStorage.removeItem(LEGACY_LS_REPAIRS_KEY);
+  } catch {
+    // ignore
+  }
+
+  return recovered;
+}
+
+export async function apiSyncAndFetchRepairs(): Promise<{
+  repairs: RepairTicket[];
+  recoveredCount: number;
+}> {
+  const recoveredCount = await migrateLegacyLocalRepairs();
+  const q = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(150));
+
+  try {
+    const snap = await getDocsFromServer(q);
+    return {
+      repairs: snap.docs.map((d) => d.data() as RepairTicket),
+      recoveredCount,
+    };
+  } catch {
+    try {
+      const snap = await getDocs(q);
+      return {
+        repairs: snap.docs.map((d) => d.data() as RepairTicket),
+        recoveredCount,
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'repairs');
+    }
   }
 }
 
