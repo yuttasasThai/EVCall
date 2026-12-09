@@ -155,9 +155,11 @@ export default function App() {
     setShopInfo,
     isLoading,
     isConnected,
+    isServerMode,
     createRepair,
     updateRepair,
     deleteRepair,
+    refresh,
   } = useRepairSocket({
     branchCode,
     onRepairCreated: handleRepairCreated,
@@ -481,8 +483,10 @@ export default function App() {
             repairs={repairs}
             isLoading={isLoading}
             isConnected={isConnected}
+            isServerMode={isServerMode}
             incomingAlert={incomingAlert}
             onDismissAlert={() => setIncomingAlert(null)}
+            onRefresh={refresh}
             onShopInfoUpdated={setShopInfo}
             onUpdateRepair={updateRepair}
             onDeleteRepair={deleteRepair}
@@ -500,8 +504,10 @@ export default function App() {
             repairs={repairs}
             isLoading={isLoading}
             isConnected={isConnected}
+            isServerMode={isServerMode}
             incomingAlert={incomingAlert}
             onDismissAlert={() => setIncomingAlert(null)}
+            onRefresh={refresh}
             onShopInfoUpdated={setShopInfo}
             onUpdateRepair={updateRepair}
             onDeleteRepair={deleteRepair}
@@ -785,12 +791,14 @@ export default function App() {
               setAdminToken(token);
               setAuthModalMode(null);
               setViewMode('admin');
+              void refresh();
             }}
             onSuccessTechnician={(token, updatedShop) => {
               setTechToken(token);
               setShopInfo(updatedShop);
               setAuthModalMode(null);
               setViewMode('technician');
+              void refresh();
             }}
             onClose={() => setAuthModalMode(null)}
           />
