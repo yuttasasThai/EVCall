@@ -1,28 +1,37 @@
 import { REPAIR_STATUS_STEPS, type BranchLink, type RepairTicket } from '../types/repair';
+import { getSharedAudioContext } from './voice';
 
 export function playAlertChime(): void {
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
 
-    const notes = [880, 1174.66];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.12);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.12 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.28);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.12);
-      osc.stop(now + idx * 0.12 + 0.3);
-    });
+    const triggerTones = () => {
+      const now = ctx.currentTime;
+      const notes = [880, 1174.66, 1396.91];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.24, now + idx * 0.11 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.32);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.11);
+        osc.stop(now + idx * 0.11 + 0.34);
+      });
+    };
+
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(triggerTones)
+        .catch(() => {});
+    } else {
+      triggerTones();
+    }
   } catch {
     // AudioContext might be blocked until first user gesture
   }

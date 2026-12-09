@@ -3,7 +3,7 @@ let voicesPreloaded = false;
 let audioCtx: AudioContext | null = null;
 const activeUtterances = new Set<SpeechSynthesisUtterance>();
 
-function getAudioContext(): AudioContext | null {
+export function getSharedAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   if (audioCtx) return audioCtx;
   const Ctx =
@@ -70,9 +70,9 @@ export function preloadVoices(): void {
  * Must be called inside a trusted user gesture (click / pointerdown / touchend)
  * so Android Chrome / iOS Safari unlocks AudioContext & Web Speech TTS.
  */
-export function unlockSpeechAudio(): void {
+export function unlockSpeechAudio(options: { audioOnly?: boolean } = {}): void {
   preloadVoices();
-  const ctx = getAudioContext();
+  const ctx = getSharedAudioContext();
   if (ctx && ctx.state === 'suspended') {
     void ctx.resume().catch(() => {});
   }
@@ -83,7 +83,7 @@ export function unlockSpeechAudio(): void {
     if (synth.paused) {
       synth.resume();
     }
-    if (!synth.speaking && !synth.pending) {
+    if (!options.audioOnly && !synth.speaking && !synth.pending) {
       const warmup = new SpeechSynthesisUtterance(' ');
       warmup.lang = 'th-TH';
       warmup.volume = 0;
@@ -155,10 +155,12 @@ export function speakThai(
     const blockCheckTimer = window.setTimeout(() => {
       if (!started && !settled) {
         settled = true;
-        activeUtterances.delete(utterance);
+        if (!synth.speaking && !synth.pending) {
+          activeUtterances.delete(utterance);
+        }
         options.onBlocked?.('timeout');
       }
-    }, 650);
+    }, 1500);
 
     utterance.onstart = () => {
       started = true;

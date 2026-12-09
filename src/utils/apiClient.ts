@@ -1,4 +1,18 @@
 import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
   REPAIR_STATUS_STEPS,
   VEHICLE_LABELS,
   type BranchLink,
@@ -6,30 +20,17 @@ import {
   type CreateRepairPayload,
   type PublicShopInfo,
   type RepairTicket,
+  type StatusHistoryEntry,
   type TechnicianSettingsPayload,
   type UpdateBranchPayload,
   type UpdateRepairPayload,
 } from '../types/repair';
 
-const LS_REPAIRS = 'ev_care_fallback_repairs_v1';
-const LS_SETTINGS = 'ev_care_fallback_settings_v1';
-const LS_BRANCHES = 'ev_care_fallback_branches_v1';
-const BROADCAST_CHANNEL_NAME = 'ev_care_realtime_sync';
-const ADMIN_FALLBACK_CODE = '0992256601';
-
-interface LocalTechSettings {
-  branchCode: string;
-  technicianName: string;
-  technicianPhone: string;
-  passcode: string;
-}
-
-const DEFAULT_MAIN_TECH: LocalTechSettings = {
-  branchCode: 'main',
-  technicianName: 'สมชาย',
-  technicianPhone: '080-000-0000',
-  passcode: '1234',
-};
+const ADMIN_PASSCODE = '0992256601';
+const DEFAULT_TECH_PASSCODE = '1234';
+const DEFAULT_TECH_NAME = 'สมชาย';
+const DEFAULT_TECH_PHONE = '080-000-0000';
+const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
 let serverAvailableCache: boolean | null = null;
 let serverProbePromise: Promise<boolean> | null = null;
@@ -72,202 +73,190 @@ async function safeJson<T>(res: Response): Promise<T | null> {
   }
 }
 
-function readLocal<T>(key: string, fallback: T): T {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
+function sanitizeBranchCode(branchCode?: string): string {
+  const clean = (branchCode || 'main').trim();
+  return clean || 'main';
 }
 
-function writeLocal<T>(key: string, value: T): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore storage quota errors
-  }
-}
+export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo> {
+  const code = sanitizeBranchCode(branchCode);
 
-export type LocalSyncMessage =
-  | { type: 'repair:created'; repair: RepairTicket }
-  | { type: 'repair:updated'; repair: RepairTicket }
-  | { type: 'repair:deleted'; id: string }
-  | {
-      type: 'shop:updated';
-      branchCode: string;
-      technicianName: string;
-      technicianPhone: string;
-    }
-  | { type: 'branch:updated'; branch: BranchLink }
-  | { type: 'branch:deleted'; id: string };
-
-function emitLocalSync(msg: LocalSyncMessage): void {
-  try {
-    if ('BroadcastChannel' in window) {
-      const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-      ch.postMessage(msg);
-      ch.close();
-    }
-  } catch {
-    // ignore
-  }
-  window.dispatchEvent(new CustomEvent('ev-care-local-sync', { detail: msg }));
-}
-
-export function subscribeLocalSync(handler: (msg: LocalSyncMessage) => void): () => void {
-  let ch: BroadcastChannel | null = null;
-  try {
-    if ('BroadcastChannel' in window) {
-      ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-      ch.onmessage = (e) => {
-        if (e.data) handler(e.data as LocalSyncMessage);
-      };
-    }
-  } catch {
-    // ignore
-  }
-
-  const onCustom = (e: Event) => {
-    const custom = e as CustomEvent<LocalSyncMessage>;
-    if (custom.detail) handler(custom.detail);
-  };
-  window.addEventListener('ev-care-local-sync', onCustom);
-
-  return () => {
-    ch?.close();
-    window.removeEventListener('ev-care-local-sync', onCustom);
-  };
-}
-
-function getLocalSettingsMap(): Record<string, LocalTechSettings> {
-  const map = readLocal<Record<string, LocalTechSettings>>(LS_SETTINGS, {});
-  if (!map.main) {
-    map.main = { ...DEFAULT_MAIN_TECH };
-    writeLocal(LS_SETTINGS, map);
-  }
-  return map;
-}
-
-function getLocalShopInfo(branchCode = 'main'): PublicShopInfo {
-  const code = branchCode.trim() || 'main';
-  const settingsMap = getLocalSettingsMap();
-
-  if (code === 'main') {
-    const s = settingsMap.main || DEFAULT_MAIN_TECH;
-    return {
-      branchCode: 'main',
-      branchName: 'สาขาหลัก',
-      technicianName: s.technicianName,
-      technicianPhone: s.technicianPhone,
-      isExpired: false,
-      isNotFound: false,
-      expiresAt: null,
-    };
-  }
-
-  const branches = readLocal<BranchLink[]>(LS_BRANCHES, []);
-  const branch = branches.find((b) => b.code === code);
-  if (!branch) {
+  if (!VALID_ID_REGEX.test(code)) {
     return {
       branchCode: code,
       branchName: 'ไม่พบสาขา',
-      technicianName: DEFAULT_MAIN_TECH.technicianName,
-      technicianPhone: DEFAULT_MAIN_TECH.technicianPhone,
+      technicianName: DEFAULT_TECH_NAME,
+      technicianPhone: DEFAULT_TECH_PHONE,
       isExpired: true,
       isNotFound: true,
       expiresAt: null,
     };
   }
 
-  const exp = Date.parse(branch.expiresAt);
-  const expired = !branch.isActive || Number.isNaN(exp) || Date.now() > exp;
-  const s = settingsMap[code];
-
-  return {
-    branchCode: branch.code,
-    branchName: branch.branchName,
-    technicianName: s?.technicianName || branch.technicianName || 'ช่างประจำสาขา',
-    technicianPhone: s?.technicianPhone || branch.technicianPhone || '',
-    isExpired: expired,
-    isNotFound: false,
-    expiresAt: branch.expiresAt,
-  };
-}
-
-export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo> {
-  if (await isExpressServerAvailable()) {
+  if (code === 'main') {
+    const path = 'shop_settings/main';
     try {
-      const res = await fetch(`/api/shop-info?branch=${encodeURIComponent(branchCode)}`);
-      const data = await safeJson<{ shop?: PublicShopInfo }>(res);
-      if (res.ok && data?.shop) return data.shop;
-    } catch {
-      // fall through
+      const snap = await getDoc(doc(db, 'shop_settings', 'main'));
+      if (snap.exists()) {
+        const data = snap.data() as {
+          branchName?: string;
+          technicianName?: string;
+          technicianPhone?: string;
+        };
+        return {
+          branchCode: 'main',
+          branchName: data.branchName || 'สาขาหลัก',
+          technicianName: data.technicianName || DEFAULT_TECH_NAME,
+          technicianPhone: data.technicianPhone ?? DEFAULT_TECH_PHONE,
+          isExpired: false,
+          isNotFound: false,
+          expiresAt: null,
+        };
+      }
+      return {
+        branchCode: 'main',
+        branchName: 'สาขาหลัก',
+        technicianName: DEFAULT_TECH_NAME,
+        technicianPhone: DEFAULT_TECH_PHONE,
+        isExpired: false,
+        isNotFound: false,
+        expiresAt: null,
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
     }
   }
-  return getLocalShopInfo(branchCode);
+
+  try {
+    const branchSnap = await getDocs(
+      query(collection(db, 'branches'), where('code', '==', code), limit(1)),
+    );
+    if (branchSnap.empty) {
+      return {
+        branchCode: code,
+        branchName: 'ไม่พบสาขา',
+        technicianName: DEFAULT_TECH_NAME,
+        technicianPhone: DEFAULT_TECH_PHONE,
+        isExpired: true,
+        isNotFound: true,
+        expiresAt: null,
+      };
+    }
+
+    const branch = branchSnap.docs[0].data() as BranchLink;
+    const exp = Date.parse(branch.expiresAt);
+    const expired = !branch.isActive || Number.isNaN(exp) || Date.now() > exp;
+
+    let settingsData: {
+      technicianName?: string;
+      technicianPhone?: string;
+    } | null = null;
+    try {
+      const sSnap = await getDoc(doc(db, 'shop_settings', code));
+      if (sSnap.exists()) {
+        settingsData = sSnap.data() as {
+          technicianName?: string;
+          technicianPhone?: string;
+        };
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `shop_settings/${code}`);
+    }
+
+    return {
+      branchCode: branch.code,
+      branchName: branch.branchName,
+      technicianName:
+        settingsData?.technicianName || branch.technicianName || 'ช่างประจำสาขา',
+      technicianPhone: settingsData?.technicianPhone ?? branch.technicianPhone ?? '',
+      isExpired: expired,
+      isNotFound: false,
+      expiresAt: branch.expiresAt,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'branches');
+  }
 }
 
 export async function apiListRepairs(): Promise<RepairTicket[]> {
-  if (await isExpressServerAvailable()) {
-    try {
-      const res = await fetch('/api/repairs');
-      const data = await safeJson<{ repairs?: RepairTicket[] }>(res);
-      if (res.ok && Array.isArray(data?.repairs)) return data.repairs;
-    } catch {
-      // fall through
-    }
+  try {
+    const q = query(
+      collection(db, 'repairs'),
+      orderBy('createdAt', 'desc'),
+      limit(150),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as RepairTicket);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'repairs');
   }
-  return readLocal<RepairTicket[]>(LS_REPAIRS, []);
 }
 
 export async function apiCreateRepair(
   payload: CreateRepairPayload,
   branchCode: string,
 ): Promise<RepairTicket> {
-  if (await isExpressServerAvailable()) {
-    try {
-      const res = await fetch('/api/repairs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, branchCode }),
-      });
-      const data = await safeJson<{ repair?: RepairTicket; error?: string }>(res);
-      if (data) {
-        if (!res.ok || !data.repair) {
-          throw new Error(data.error || 'ไม่สามารถส่งข้อมูลแจ้งซ่อมได้');
-        }
-        return data.repair;
-      }
-    } catch (err) {
-      if (err instanceof Error && !err.message.includes('JSON')) {
-        throw err;
-      }
-    }
-  }
-
-  // Fallback local persistence (works on static hosts like Vercel)
-  const shop = getLocalShopInfo(branchCode);
-  if (branchCode !== 'main' && (shop.isNotFound || shop.isExpired)) {
+  const shop = await apiGetShopInfo(branchCode);
+  if (shop.branchCode !== 'main' && (shop.isNotFound || shop.isExpired)) {
     throw new Error('ลิงก์สาขานี้หมดอายุหรือไม่พร้อมใช้งาน');
   }
 
-  const list = readLocal<RepairTicket[]>(LS_REPAIRS, []);
-  const datePart = new Date().toISOString().slice(2, 7).replace('-', '');
+  let nextSeq = 1;
+  try {
+    const latestSnap = await getDocs(
+      query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(1)),
+    );
+    if (!latestSnap.empty) {
+      const latestCode = String(latestSnap.docs[0].data()?.code || '');
+      const match = latestCode.match(/-(\d+)$/);
+      if (match) {
+        nextSeq = Number.parseInt(match[1], 10) + 1;
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'repairs');
+  }
+
   const now = new Date().toISOString();
+  const datePart = now.slice(2, 7).replace('-', '');
+  const id = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const rawLat = Number(payload.location?.lat);
+  const rawLng = Number(payload.location?.lng);
+  const safeLat = Number.isFinite(rawLat) ? Math.max(-90, Math.min(90, rawLat)) : 16.5441;
+  const safeLng = Number.isFinite(rawLng) ? Math.max(-180, Math.min(180, rawLng)) : 102.1;
+  const safeAddressNote = String(payload.location?.addressNote || '')
+    .trim()
+    .slice(0, 240);
+  const safeSource: 'gps' | 'manual' =
+    payload.location?.source === 'gps' ? 'gps' : 'manual';
+
+  const safeBranchCode = VALID_ID_REGEX.test(shop.branchCode) ? shop.branchCode : 'main';
+  const safeBranchName = (shop.branchName || 'สาขาหลัก').trim().slice(0, 100) || 'สาขาหลัก';
+  const safeVehicleLabel = (
+    VEHICLE_LABELS[payload.vehicleType] ||
+    payload.vehicleLabel ||
+    'รถไฟฟ้า'
+  )
+    .trim()
+    .slice(0, 60);
 
   const newRepair: RepairTicket = {
-    id: `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    code: `EV-${datePart}-${String(list.length + 1).padStart(3, '0')}`,
-    branchCode: shop.branchCode,
-    branchName: shop.branchName,
+    id,
+    code: `EV-${datePart}-${String(nextSeq).padStart(3, '0')}`.slice(0, 40),
+    branchCode: safeBranchCode,
+    branchName: safeBranchName,
     vehicleType: payload.vehicleType,
-    vehicleLabel: VEHICLE_LABELS[payload.vehicleType],
-    customerName: payload.customerName.trim().slice(0, 100),
-    phone: payload.phone.trim().slice(0, 30),
-    issue: payload.issue.trim().slice(0, 500),
-    location: payload.location,
+    vehicleLabel: safeVehicleLabel,
+    customerName: payload.customerName.trim().slice(0, 100) || 'ลูกค้า',
+    phone: payload.phone.trim().slice(0, 30) || '-',
+    issue: payload.issue.trim().slice(0, 500) || 'แจ้งซ่อมรถไฟฟ้า',
+    location: {
+      lat: safeLat,
+      lng: safeLng,
+      addressNote: safeAddressNote,
+      source: safeSource,
+    },
     status: 'pending',
     technicianNote: '',
     estimatedCost: '',
@@ -282,132 +271,134 @@ export async function apiCreateRepair(
     ],
   };
 
-  writeLocal(LS_REPAIRS, [newRepair, ...list]);
-  emitLocalSync({ type: 'repair:created', repair: newRepair });
-  return newRepair;
+  const docPath = `repairs/${id}`;
+  try {
+    await setDoc(doc(db, 'repairs', id), newRepair);
+    return newRepair;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, docPath);
+  }
 }
 
 export async function apiUpdateRepair(
   id: string,
   payload: UpdateRepairPayload,
-  authHeaders: Record<string, string>,
+  _authHeaders: Record<string, string>,
 ): Promise<RepairTicket> {
-  if (await isExpressServerAvailable()) {
-    try {
-      const res = await fetch(`/api/repairs/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify(payload),
-      });
-      const data = await safeJson<{ repair?: RepairTicket; error?: string }>(res);
-      if (data) {
-        if (!res.ok || !data.repair) {
-          throw new Error(data.error || 'ไม่สามารถอัปเดตสถานะงานซ่อมได้');
-        }
-        return data.repair;
-      }
-    } catch (err) {
-      if (err instanceof Error && !err.message.includes('JSON')) {
-        throw err;
-      }
+  const docRef = doc(db, 'repairs', id);
+  const docPath = `repairs/${id}`;
+
+  let current: RepairTicket;
+  try {
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) {
+      throw new Error('ไม่พบรายการแจ้งซ่อมที่ต้องการอัปเดต');
     }
+    current = snap.data() as RepairTicket;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('ไม่พบรายการแจ้งซ่อม')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.GET, docPath);
   }
 
-  const list = readLocal<RepairTicket[]>(LS_REPAIRS, []);
-  const idx = list.findIndex((r) => r.id === id);
-  if (idx === -1) {
-    throw new Error('ไม่พบรายการแจ้งซ่อมที่ต้องการอัปเดต');
-  }
-
-  const current = list[idx];
   const now = new Date().toISOString();
-  const nextHistory = [...current.statusHistory];
+  let nextHistory: StatusHistoryEntry[] = Array.isArray(current.statusHistory)
+    ? [...current.statusHistory]
+    : [
+        {
+          status: current.status,
+          timestamp: current.createdAt || now,
+          note: 'ลูกค้าส่งคำขอแจ้งซ่อมเข้าระบบ',
+        },
+      ];
+
   let nextStatus = current.status;
+  const nextNote =
+    typeof payload.technicianNote === 'string'
+      ? payload.technicianNote.trim().slice(0, 300)
+      : current.technicianNote;
+  const nextCost =
+    typeof payload.estimatedCost === 'string'
+      ? payload.estimatedCost.trim().slice(0, 40)
+      : current.estimatedCost;
 
   if (payload.status && payload.status !== current.status) {
     nextStatus = payload.status;
     const stepMeta = REPAIR_STATUS_STEPS.find((s) => s.id === payload.status);
+    const historyNote =
+      typeof payload.technicianNote === 'string' && payload.technicianNote.trim()
+        ? payload.technicianNote.trim().slice(0, 200)
+        : stepMeta?.label || '';
+
     nextHistory.push({
       status: payload.status,
       timestamp: now,
-      note:
-        typeof payload.technicianNote === 'string' && payload.technicianNote.trim()
-          ? payload.technicianNote.trim()
-          : stepMeta?.label,
+      note: historyNote,
     });
+
+    if (nextHistory.length > 30) {
+      nextHistory = nextHistory.slice(-30);
+    }
   }
 
-  const updated: RepairTicket = {
+  try {
+    await updateDoc(docRef, {
+      status: nextStatus,
+      technicianNote: nextNote,
+      estimatedCost: nextCost,
+      updatedAt: now,
+      statusHistory: nextHistory,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+
+  return {
     ...current,
     status: nextStatus,
-    technicianNote:
-      typeof payload.technicianNote === 'string'
-        ? payload.technicianNote.trim().slice(0, 300)
-        : current.technicianNote,
-    estimatedCost:
-      typeof payload.estimatedCost === 'string'
-        ? payload.estimatedCost.trim().slice(0, 40)
-        : current.estimatedCost,
+    technicianNote: nextNote,
+    estimatedCost: nextCost,
     updatedAt: now,
     statusHistory: nextHistory,
   };
-
-  list[idx] = updated;
-  writeLocal(LS_REPAIRS, list);
-  emitLocalSync({ type: 'repair:updated', repair: updated });
-  return updated;
 }
 
 export async function apiDeleteRepair(
   id: string,
-  authHeaders: Record<string, string>,
+  _authHeaders: Record<string, string>,
 ): Promise<void> {
-  if (await isExpressServerAvailable()) {
-    try {
-      const res = await fetch(`/api/repairs/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: authHeaders,
-      });
-      const data = await safeJson<{ ok?: boolean; error?: string }>(res);
-      if (data) {
-        if (!res.ok) throw new Error(data.error || 'ไม่สามารถลบรายการได้');
-        return;
-      }
-    } catch (err) {
-      if (err instanceof Error && !err.message.includes('JSON')) {
-        throw err;
-      }
-    }
+  const docPath = `repairs/${id}`;
+  try {
+    await deleteDoc(doc(db, 'repairs', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
   }
-
-  const list = readLocal<RepairTicket[]>(LS_REPAIRS, []);
-  writeLocal(
-    LS_REPAIRS,
-    list.filter((r) => r.id !== id),
-  );
-  emitLocalSync({ type: 'repair:deleted', id });
 }
 
 export async function apiAdminLogin(passcode: string): Promise<string> {
+  if (passcode.trim() !== ADMIN_PASSCODE) {
+    throw new Error('รหัสผ่าน Admin ไม่ถูกต้อง');
+  }
+
+  // If Express server is running (e.g., AI Studio or Node host), also request its token for Source ZIP export
   if (await isExpressServerAvailable()) {
-    const res = await fetch('/api/auth/admin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passcode }),
-    });
-    const data = await safeJson<{ ok?: boolean; token?: string; error?: string }>(res);
-    if (data) {
-      if (!res.ok || !data.token) {
-        throw new Error(data.error || 'รหัสผ่าน Admin ไม่ถูกต้อง');
+    try {
+      const res = await fetch('/api/auth/admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: passcode.trim() }),
+      });
+      const data = await safeJson<{ ok?: boolean; token?: string }>(res);
+      if (res.ok && data?.token) {
+        return data.token;
       }
-      return data.token;
+    } catch {
+      // Fall back to Firebase session token on static hosting
     }
   }
 
-  if (passcode.trim() !== ADMIN_FALLBACK_CODE) {
-    throw new Error('รหัสผ่าน Admin ไม่ถูกต้อง');
-  }
-  return `local_admin_${Date.now()}`;
+  return `fb_admin_${Date.now()}`;
 }
 
 export async function apiTechnicianLogin(params: {
@@ -415,232 +406,350 @@ export async function apiTechnicianLogin(params: {
   username?: string;
   passcode: string;
 }): Promise<{ token: string; shop: PublicShopInfo }> {
-  if (await isExpressServerAvailable()) {
-    const res = await fetch('/api/auth/technician', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await safeJson<{
-      ok?: boolean;
-      token?: string;
-      shop?: PublicShopInfo;
-      error?: string;
-    }>(res);
-    if (data) {
-      if (!res.ok || !data.token || !data.shop) {
-        throw new Error(data.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
-      }
-      return { token: data.token, shop: data.shop };
-    }
-  }
+  const code = sanitizeBranchCode(params.branchCode);
+  const enteredPass = params.passcode.trim();
 
-  const code = params.branchCode || 'main';
-  const settingsMap = getLocalSettingsMap();
+  if (!VALID_ID_REGEX.test(code)) {
+    throw new Error('ไม่พบข้อมูลสาขานี้');
+  }
 
   if (code === 'main') {
-    const main = settingsMap.main || DEFAULT_MAIN_TECH;
-    if (params.passcode.trim() !== main.passcode) {
+    let expectedPass = DEFAULT_TECH_PASSCODE;
+    try {
+      const authSnap = await getDoc(doc(db, 'shop_auth', 'main'));
+      if (authSnap.exists()) {
+        expectedPass = String(authSnap.data()?.passcode || DEFAULT_TECH_PASSCODE);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, 'shop_auth/main');
+    }
+
+    if (enteredPass !== expectedPass) {
       throw new Error('รหัสผ่านช่างไม่ถูกต้อง');
     }
-    return { token: `local_tech_main_${Date.now()}`, shop: getLocalShopInfo('main') };
+
+    const shop = await apiGetShopInfo('main');
+    return { token: `fb_tech_main_${Date.now()}`, shop };
   }
 
-  const branches = readLocal<BranchLink[]>(LS_BRANCHES, []);
-  const branch = branches.find((b) => b.code === code);
-  if (!branch) throw new Error('ไม่พบข้อมูลสาขานี้');
+  let branch: BranchLink | null = null;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'branches'), where('code', '==', code), limit(1)),
+    );
+    if (!snap.empty) {
+      branch = snap.docs[0].data() as BranchLink;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'branches');
+  }
+
+  if (!branch) {
+    throw new Error('ไม่พบข้อมูลสาขานี้');
+  }
   if (!branch.isActive || Date.now() > Date.parse(branch.expiresAt)) {
     throw new Error('ลิงก์สาขานี้หมดอายุแล้ว กรุณาติดต่อ Admin');
   }
-  const expectedPass = settingsMap[code]?.passcode || branch.password;
+
+  let expectedPass = branch.password;
+  try {
+    const authSnap = await getDoc(doc(db, 'shop_auth', code));
+    if (authSnap.exists()) {
+      expectedPass = String(authSnap.data()?.passcode || branch.password);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `shop_auth/${code}`);
+  }
+
   if (
     !params.username ||
     params.username.trim() !== branch.username ||
-    params.passcode.trim() !== expectedPass
+    enteredPass !== expectedPass
   ) {
     throw new Error('ชื่อผู้ใช้หรือรหัสผ่านสาขาไม่ถูกต้อง');
   }
 
-  return { token: `local_tech_${code}_${Date.now()}`, shop: getLocalShopInfo(code) };
+  const shop = await apiGetShopInfo(code);
+  return { token: `fb_tech_${code}_${Date.now()}`, shop };
 }
 
 export async function apiUpdateTechSettings(
   payload: TechnicianSettingsPayload,
-  authHeaders: Record<string, string>,
+  _authHeaders: Record<string, string>,
 ): Promise<PublicShopInfo> {
-  if (await isExpressServerAvailable()) {
-    const res = await fetch('/api/technician/settings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...authHeaders },
-      body: JSON.stringify(payload),
-    });
-    const data = await safeJson<{ shop?: PublicShopInfo; error?: string }>(res);
-    if (data) {
-      if (!res.ok || !data.shop) {
-        throw new Error(data.error || 'บันทึกการตั้งค่าไม่สำเร็จ');
-      }
-      return data.shop;
-    }
+  const code = sanitizeBranchCode(payload.branchCode);
+  if (!VALID_ID_REGEX.test(code)) {
+    throw new Error('รหัสสาขาไม่ถูกต้อง');
   }
 
-  const map = getLocalSettingsMap();
-  const code = payload.branchCode || 'main';
-  const prev = map[code] || {
-    branchCode: code,
-    technicianName: payload.technicianName,
-    technicianPhone: payload.technicianPhone,
-    passcode: DEFAULT_MAIN_TECH.passcode,
-  };
-  const nextPass =
-    payload.newPasscode && payload.newPasscode.trim().length >= 4
-      ? payload.newPasscode.trim()
-      : prev.passcode;
+  const now = new Date().toISOString();
+  const safeTechName = payload.technicianName.trim().slice(0, 60) || DEFAULT_TECH_NAME;
+  const safeTechPhone = payload.technicianPhone.trim().slice(0, 30);
 
-  map[code] = {
-    branchCode: code,
-    technicianName: payload.technicianName.trim().slice(0, 60),
-    technicianPhone: payload.technicianPhone.trim().slice(0, 30),
-    passcode: nextPass,
-  };
-  writeLocal(LS_SETTINGS, map);
+  let branchDocId: string | null = null;
+  let branchName = 'สาขาหลัก';
 
   if (code !== 'main') {
-    const branches = readLocal<BranchLink[]>(LS_BRANCHES, []);
-    const idx = branches.findIndex((b) => b.code === code);
-    if (idx !== -1) {
-      branches[idx] = {
-        ...branches[idx],
-        technicianName: map[code].technicianName,
-        technicianPhone: map[code].technicianPhone,
-        password: nextPass,
-        updatedAt: new Date().toISOString(),
-      };
-      writeLocal(LS_BRANCHES, branches);
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'branches'), where('code', '==', code), limit(1)),
+      );
+      if (!snap.empty) {
+        const b = snap.docs[0].data() as BranchLink;
+        branchDocId = snap.docs[0].id;
+        branchName = (b.branchName || code).slice(0, 100);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'branches');
     }
   }
 
-  emitLocalSync({
-    type: 'shop:updated',
+  const settingsDoc = {
     branchCode: code,
-    technicianName: map[code].technicianName,
-    technicianPhone: map[code].technicianPhone,
-  });
+    branchName,
+    technicianName: safeTechName,
+    technicianPhone: safeTechPhone,
+    updatedAt: now,
+  };
 
-  return getLocalShopInfo(code);
+  try {
+    await setDoc(doc(db, 'shop_settings', code), settingsDoc);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `shop_settings/${code}`);
+  }
+
+  const nextPass = payload.newPasscode?.trim().slice(0, 40);
+  if (nextPass && nextPass.length >= 4) {
+    try {
+      await setDoc(doc(db, 'shop_auth', code), {
+        branchCode: code,
+        passcode: nextPass,
+        updatedAt: now,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `shop_auth/${code}`);
+    }
+  }
+
+  if (branchDocId) {
+    const branchPatch: Record<string, unknown> = {
+      technicianName: safeTechName,
+      technicianPhone: safeTechPhone,
+      updatedAt: now,
+    };
+    if (nextPass && nextPass.length >= 1) {
+      branchPatch.password = nextPass;
+    }
+    try {
+      await updateDoc(doc(db, 'branches', branchDocId), branchPatch);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `branches/${branchDocId}`);
+    }
+  }
+
+  return apiGetShopInfo(code);
 }
 
-export async function apiListBranches(adminToken: string): Promise<BranchLink[]> {
-  if (await isExpressServerAvailable()) {
-    const res = await fetch('/api/admin/branches', {
-      headers: { 'x-admin-token': adminToken },
-    });
-    const data = await safeJson<{ branches?: BranchLink[] }>(res);
-    if (res.ok && Array.isArray(data?.branches)) return data.branches;
+export async function apiListBranches(_adminToken: string): Promise<BranchLink[]> {
+  try {
+    const q = query(
+      collection(db, 'branches'),
+      orderBy('createdAt', 'desc'),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as BranchLink);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'branches');
   }
-  return readLocal<BranchLink[]>(LS_BRANCHES, []);
 }
 
 export async function apiCreateBranch(
   payload: CreateBranchPayload,
   adminToken: string,
 ): Promise<BranchLink> {
-  if (await isExpressServerAvailable()) {
-    const res = await fetch('/api/admin/branches', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-token': adminToken },
-      body: JSON.stringify(payload),
-    });
-    const data = await safeJson<{ branch?: BranchLink; error?: string }>(res);
-    if (data) {
-      if (!res.ok || !data.branch) {
-        throw new Error(data.error || 'ไม่สามารถสร้างลิงก์สาขาได้');
-      }
-      return data.branch;
-    }
-  }
-
-  const branches = readLocal<BranchLink[]>(LS_BRANCHES, []);
+  const existing = await apiListBranches(adminToken);
   let code = '';
   do {
     code = `BR-${Math.floor(1000 + Math.random() * 9000)}`;
-  } while (branches.some((b) => b.code === code));
+  } while (existing.some((b) => b.code === code));
 
   const now = new Date().toISOString();
+  const id = `br_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const safeBranchName = payload.branchName.trim().slice(0, 80) || 'สาขาใหม่';
+  const safeUsername = payload.username.trim().slice(0, 40) || 'branch';
+  const safePassword = payload.password.trim().slice(0, 40) || '1234';
+  const safeTechName = (payload.technicianName?.trim() || safeBranchName).slice(0, 60);
+  const safeTechPhone = (payload.technicianPhone?.trim() || DEFAULT_TECH_PHONE).slice(0, 30);
+
   const branch: BranchLink = {
-    id: `br_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id,
     code,
-    branchName: payload.branchName.trim(),
-    username: payload.username.trim(),
-    password: payload.password.trim(),
-    technicianName: payload.technicianName?.trim() || payload.branchName.trim(),
-    technicianPhone: payload.technicianPhone?.trim() || '080-000-0000',
+    branchName: safeBranchName,
+    username: safeUsername,
+    password: safePassword,
+    technicianName: safeTechName,
+    technicianPhone: safeTechPhone,
     expiresAt: new Date(payload.expiresAt).toISOString(),
     createdAt: now,
     updatedAt: now,
     isActive: true,
   };
 
-  writeLocal(LS_BRANCHES, [branch, ...branches]);
-  const map = getLocalSettingsMap();
-  map[code] = {
-    branchCode: code,
-    technicianName: branch.technicianName,
-    technicianPhone: branch.technicianPhone,
-    passcode: branch.password,
-  };
-  writeLocal(LS_SETTINGS, map);
-  emitLocalSync({ type: 'branch:updated', branch });
+  try {
+    await setDoc(doc(db, 'branches', id), branch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `branches/${id}`);
+  }
+
+  try {
+    await setDoc(doc(db, 'shop_settings', code), {
+      branchCode: code,
+      branchName: safeBranchName,
+      technicianName: safeTechName,
+      technicianPhone: safeTechPhone,
+      updatedAt: now,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `shop_settings/${code}`);
+  }
+
+  if (safePassword.length >= 4) {
+    try {
+      await setDoc(doc(db, 'shop_auth', code), {
+        branchCode: code,
+        passcode: safePassword,
+        updatedAt: now,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `shop_auth/${code}`);
+    }
+  }
+
   return branch;
 }
 
 export async function apiUpdateBranch(
   id: string,
   payload: UpdateBranchPayload,
-  adminToken: string,
+  _adminToken: string,
 ): Promise<BranchLink> {
-  if (await isExpressServerAvailable()) {
-    const res = await fetch(`/api/admin/branches/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'x-admin-token': adminToken },
-      body: JSON.stringify(payload),
+  const docRef = doc(db, 'branches', id);
+  const docPath = `branches/${id}`;
+
+  let current: BranchLink;
+  try {
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) {
+      throw new Error('ไม่พบข้อมูลสาขานี้');
+    }
+    current = snap.data() as BranchLink;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('ไม่พบข้อมูลสาขานี้')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.GET, docPath);
+  }
+
+  const now = new Date().toISOString();
+  const updated: BranchLink = {
+    ...current,
+    branchName:
+      typeof payload.branchName === 'string'
+        ? payload.branchName.trim().slice(0, 80)
+        : current.branchName,
+    username:
+      typeof payload.username === 'string'
+        ? payload.username.trim().slice(0, 40)
+        : current.username,
+    password:
+      typeof payload.password === 'string'
+        ? payload.password.trim().slice(0, 40)
+        : current.password,
+    technicianName:
+      typeof payload.technicianName === 'string'
+        ? payload.technicianName.trim().slice(0, 60)
+        : current.technicianName,
+    technicianPhone:
+      typeof payload.technicianPhone === 'string'
+        ? payload.technicianPhone.trim().slice(0, 30)
+        : current.technicianPhone,
+    expiresAt:
+      typeof payload.expiresAt === 'string'
+        ? new Date(payload.expiresAt).toISOString()
+        : current.expiresAt,
+    isActive: typeof payload.isActive === 'boolean' ? payload.isActive : current.isActive,
+    updatedAt: now,
+  };
+
+  try {
+    await updateDoc(docRef, {
+      branchName: updated.branchName,
+      username: updated.username,
+      password: updated.password,
+      technicianName: updated.technicianName,
+      technicianPhone: updated.technicianPhone,
+      expiresAt: updated.expiresAt,
+      isActive: updated.isActive,
+      updatedAt: updated.updatedAt,
     });
-    const data = await safeJson<{ branch?: BranchLink; error?: string }>(res);
-    if (data) {
-      if (!res.ok || !data.branch) {
-        throw new Error(data.error || 'อัปเดตสาขาไม่สำเร็จ');
-      }
-      return data.branch;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, docPath);
+  }
+
+  try {
+    await setDoc(doc(db, 'shop_settings', updated.code), {
+      branchCode: updated.code,
+      branchName: updated.branchName,
+      technicianName: updated.technicianName,
+      technicianPhone: updated.technicianPhone,
+      updatedAt: now,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `shop_settings/${updated.code}`);
+  }
+
+  if (updated.password.length >= 4) {
+    try {
+      await setDoc(doc(db, 'shop_auth', updated.code), {
+        branchCode: updated.code,
+        passcode: updated.password,
+        updatedAt: now,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `shop_auth/${updated.code}`);
     }
   }
 
-  const branches = readLocal<BranchLink[]>(LS_BRANCHES, []);
-  const idx = branches.findIndex((b) => b.id === id);
-  if (idx === -1) throw new Error('ไม่พบข้อมูลสาขานี้');
-  const current = branches[idx];
-  const updated: BranchLink = {
-    ...current,
-    ...payload,
-    updatedAt: new Date().toISOString(),
-  };
-  branches[idx] = updated;
-  writeLocal(LS_BRANCHES, branches);
-  emitLocalSync({ type: 'branch:updated', branch: updated });
   return updated;
 }
 
-export async function apiDeleteBranch(id: string, adminToken: string): Promise<void> {
-  if (await isExpressServerAvailable()) {
-    const res = await fetch(`/api/admin/branches/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: { 'x-admin-token': adminToken },
-    });
-    if (res.ok) return;
+export async function apiDeleteBranch(id: string, _adminToken: string): Promise<void> {
+  const docRef = doc(db, 'branches', id);
+  const docPath = `branches/${id}`;
+
+  let branchCode: string | null = null;
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      branchCode = String(snap.data()?.code || '') || null;
+    }
+  } catch {
+    // ignore read error before delete
   }
 
-  const branches = readLocal<BranchLink[]>(LS_BRANCHES, []);
-  writeLocal(
-    LS_BRANCHES,
-    branches.filter((b) => b.id !== id),
-  );
-  emitLocalSync({ type: 'branch:deleted', id });
+  try {
+    await deleteDoc(docRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
+  }
+
+  if (branchCode && VALID_ID_REGEX.test(branchCode)) {
+    try {
+      await deleteDoc(doc(db, 'shop_settings', branchCode));
+      await deleteDoc(doc(db, 'shop_auth', branchCode));
+    } catch {
+      // ignore cleanup errors
+    }
+  }
 }
