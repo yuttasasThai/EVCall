@@ -9,11 +9,13 @@ import type {
   UpdateRepairPayload,
 } from '../types/repair';
 import {
+  apiClearRepairs,
   apiCreateRepair,
   apiDeleteRepair,
   apiGetShopInfo,
-  apiListRepairs,
+  apiSyncAndFetchRepairs,
   apiUpdateRepair,
+  migrateLegacyLocalRepairs,
 } from '../utils/apiClient';
 
 interface UseRepairSocketOptions {
@@ -71,9 +73,9 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
     setShopInfo(info);
   }, [branchCode]);
 
-  const fetchRepairs = useCallback(async () => {
+  const fetchRepairs = useCallback(async (): Promise<{ total: number; recovered: number }> => {
     try {
-      const list = await apiListRepairs();
+      const { repairs: list, recoveredCount } = await apiSyncAndFetchRepairs();
       if (initialLoadedRef.current) {
         for (const item of list) {
           if (!knownRepairIdsRef.current.has(item.id)) {
@@ -88,6 +90,7 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
       setRepairs(list);
       setIsConnected(true);
       setIsServerMode(true);
+      return { total: list.length, recovered: recoveredCount };
     } finally {
       setIsLoading(false);
     }
@@ -95,6 +98,7 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
 
   useEffect(() => {
     void fetchShopInfo();
+    void migrateLegacyLocalRepairs();
 
     const repairsQuery = query(
       collection(db, 'repairs'),
@@ -238,6 +242,16 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
     [],
   );
 
+  const clearRepairs = useCallback(async (ids: string[]): Promise<number> => {
+    const count = await apiClearRepairs(ids);
+    const idSet = new Set(ids);
+    for (const id of ids) {
+      knownRepairIdsRef.current.delete(id);
+    }
+    setRepairs((prev) => prev.filter((r) => !idSet.has(r.id)));
+    return count;
+  }, []);
+
   return {
     repairs,
     shopInfo,
@@ -248,6 +262,7 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
     createRepair,
     updateRepair,
     deleteRepair,
+    clearRepairs,
     refresh: fetchRepairs,
     refreshShopInfo: fetchShopInfo,
   };
