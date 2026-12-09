@@ -112,7 +112,7 @@ service cloud.firestore {
 
     match /repairs/{repairId} {
       allow get: if isValidId(repairId) && (resource == null || existing().id == repairId);
-      allow list: if existing().branchCode is string && isValidRepairStatus(existing().status);
+      allow list: if request.query.limit != null && request.query.limit <= 150;
       allow create: if isValidId(repairId)
         && incoming().id == repairId
         && isValidRepair(incoming())
@@ -141,7 +141,7 @@ service cloud.firestore {
 
     match /shop_settings/{branchCode} {
       allow get: if isValidId(branchCode) && (resource == null || existing().branchCode == branchCode);
-      allow list: if existing().branchCode is string;
+      allow list: if request.query.limit != null && request.query.limit <= 100;
       allow create: if isValidId(branchCode) && isValidShopSettings(incoming(), branchCode);
       allow update: if isValidId(branchCode)
         && isValidShopSettings(incoming(), branchCode)
@@ -164,7 +164,7 @@ service cloud.firestore {
 
     match /branches/{branchId} {
       allow get: if isValidId(branchId) && (resource == null || existing().id == branchId);
-      allow list: if existing().code is string && existing().isActive is bool;
+      allow list: if request.query.limit != null && request.query.limit <= 100;
       allow create: if isValidId(branchId) && isValidBranch(incoming(), branchId);
       allow update: if isValidId(branchId)
         && isValidBranch(incoming(), branchId)
