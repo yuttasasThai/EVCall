@@ -1,0 +1,181 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRepairStatus(status) {
+      return status in ['pending', 'accepted', 'inspecting', 'repairing', 'completed'];
+    }
+
+    function isValidLocation(loc) {
+      return loc is map
+        && loc.keys().hasAll(['lat', 'lng', 'addressNote', 'source'])
+        && loc.keys().hasOnly(['lat', 'lng', 'addressNote', 'source'])
+        && loc.lat is number && loc.lat >= -90 && loc.lat <= 90
+        && loc.lng is number && loc.lng >= -180 && loc.lng <= 180
+        && loc.addressNote is string && loc.addressNote.size() <= 240
+        && loc.source in ['gps', 'manual'];
+    }
+
+    function isValidRepair(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'branchCode', 'branchName', 'vehicleType', 'vehicleLabel',
+          'customerName', 'phone', 'issue', 'location', 'status',
+          'technicianNote', 'estimatedCost', 'createdAt', 'updatedAt', 'statusHistory'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'branchCode', 'branchName', 'vehicleType', 'vehicleLabel',
+          'customerName', 'phone', 'issue', 'location', 'status',
+          'technicianNote', 'estimatedCost', 'createdAt', 'updatedAt', 'statusHistory'
+        ])
+        && isValidId(data.id) && data.id.size() >= 3
+        && data.code is string && data.code.size() >= 3 && data.code.size() <= 40
+        && isValidId(data.branchCode) && data.branchCode.size() <= 64
+        && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 100
+        && data.vehicleType in ['ebike', 'etrike', 'emoto', 'eother']
+        && data.vehicleLabel is string && data.vehicleLabel.size() >= 1 && data.vehicleLabel.size() <= 60
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 30
+        && data.issue is string && data.issue.size() >= 1 && data.issue.size() <= 500
+        && isValidLocation(data.location)
+        && isValidRepairStatus(data.status)
+        && data.technicianNote is string && data.technicianNote.size() <= 300
+        && data.estimatedCost is string && data.estimatedCost.size() <= 40
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40
+        && data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 30
+        && data.statusHistory[0] is map;
+    }
+
+    function isValidShopSettings(data, branchCode) {
+      return data.keys().hasAll(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'updatedAt'])
+        && data.keys().hasOnly(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'updatedAt'])
+        && data.branchCode == branchCode
+        && isValidId(data.branchCode) && data.branchCode.size() <= 64
+        && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 100
+        && data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 60
+        && data.technicianPhone is string && data.technicianPhone.size() <= 30
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidShopAuth(data, branchCode) {
+      return data.keys().hasAll(['branchCode', 'passcode', 'updatedAt'])
+        && data.keys().hasOnly(['branchCode', 'passcode', 'updatedAt'])
+        && data.branchCode == branchCode
+        && isValidId(data.branchCode) && data.branchCode.size() <= 64
+        && data.passcode is string && data.passcode.size() >= 4 && data.passcode.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidBranch(data, branchId) {
+      return data.keys().hasAll([
+          'id', 'code', 'branchName', 'username', 'password',
+          'technicianName', 'technicianPhone', 'expiresAt', 'createdAt', 'updatedAt', 'isActive'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'branchName', 'username', 'password',
+          'technicianName', 'technicianPhone', 'expiresAt', 'createdAt', 'updatedAt', 'isActive'
+        ])
+        && data.id == branchId
+        && isValidId(data.id) && data.id.size() >= 3
+        && isValidId(data.code) && data.code.size() >= 3 && data.code.size() <= 64
+        && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 80
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 40
+        && data.password is string && data.password.size() >= 1 && data.password.size() <= 40
+        && data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 60
+        && data.technicianPhone is string && data.technicianPhone.size() <= 30
+        && data.expiresAt is string && data.expiresAt.size() >= 10 && data.expiresAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40
+        && data.isActive is bool;
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+    }
+
+    match /repairs/{repairId} {
+      allow get: if isValidId(repairId) && (resource == null || existing().id == repairId);
+      allow list: if existing().branchCode is string && isValidRepairStatus(existing().status);
+      allow create: if isValidId(repairId)
+        && incoming().id == repairId
+        && isValidRepair(incoming())
+        && incoming().status == 'pending'
+        && incoming().technicianNote == ''
+        && incoming().estimatedCost == ''
+        && incoming().statusHistory.size() == 1;
+      allow update: if isValidId(repairId)
+        && isValidRepair(incoming())
+        && incoming().id == existing().id
+        && incoming().code == existing().code
+        && incoming().branchCode == existing().branchCode
+        && incoming().branchName == existing().branchName
+        && incoming().vehicleType == existing().vehicleType
+        && incoming().vehicleLabel == existing().vehicleLabel
+        && incoming().customerName == existing().customerName
+        && incoming().phone == existing().phone
+        && incoming().issue == existing().issue
+        && incoming().location == existing().location
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'technicianNote', 'estimatedCost', 'updatedAt', 'statusHistory'
+        ]);
+      allow delete: if isValidId(repairId) && existing().id == repairId;
+    }
+
+    match /shop_settings/{branchCode} {
+      allow get: if isValidId(branchCode) && (resource == null || existing().branchCode == branchCode);
+      allow list: if existing().branchCode is string;
+      allow create: if isValidId(branchCode) && isValidShopSettings(incoming(), branchCode);
+      allow update: if isValidId(branchCode)
+        && isValidShopSettings(incoming(), branchCode)
+        && incoming().branchCode == existing().branchCode
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'branchName', 'technicianName', 'technicianPhone', 'updatedAt'
+        ]);
+      allow delete: if isValidId(branchCode) && existing().branchCode == branchCode;
+    }
+
+    match /shop_auth/{branchCode} {
+      allow get: if isValidId(branchCode) && (resource == null || existing().branchCode == branchCode);
+      allow create: if isValidId(branchCode) && isValidShopAuth(incoming(), branchCode);
+      allow update: if isValidId(branchCode)
+        && isValidShopAuth(incoming(), branchCode)
+        && incoming().branchCode == existing().branchCode
+        && incoming().diff(existing()).affectedKeys().hasOnly(['passcode', 'updatedAt']);
+      allow delete: if isValidId(branchCode) && existing().branchCode == branchCode;
+    }
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && (resource == null || existing().id == branchId);
+      allow list: if existing().code is string && existing().isActive is bool;
+      allow create: if isValidId(branchId) && isValidBranch(incoming(), branchId);
+      allow update: if isValidId(branchId)
+        && isValidBranch(incoming(), branchId)
+        && incoming().id == existing().id
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'branchName', 'username', 'password', 'technicianName',
+          'technicianPhone', 'expiresAt', 'updatedAt', 'isActive'
+        ]);
+      allow delete: if isValidId(branchId) && existing().id == branchId;
+    }
+  }
+}

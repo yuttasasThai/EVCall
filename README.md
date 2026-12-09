@@ -1,22 +1,26 @@
-# EV Care - โปรแกรมแจ้งซ่อมรถไฟฟ้าออนไลน์ (v1.4.10)
+# EV Care - โปรแกรมแจ้งซ่อมรถไฟฟ้าออนไลน์ (v1.5.0)
 
-ระบบแจ้งซ่อมรถไฟฟ้าออนไลน์แบบเรียลไทม์ รองรับมือถือและเดสก์ท็อป พร้อมระบบเสียงพูดแนะนำภาษาไทย หน้าจอ Booting หน้าช่าง หน้า Admin สร้างลิงก์สาขา ดาวน์โหลด Source Code และตารางประวัติสไตล์ Excel
+ระบบแจ้งซ่อมรถไฟฟ้าออนไลน์แบบเรียลไทม์ รองรับมือถือและเดสก์ท็อป เชื่อมต่อฐานข้อมูลกลาง Firebase Cloud Firestore ใช้งานข้ามเครื่องได้จริงทั้งบน Vercel และ Node.js พร้อมระบบเสียงพูดแนะนำภาษาไทย หน้าจอ Booting หน้าช่าง หน้า Admin สร้างลิงก์สาขา ดาวน์โหลด Source Code และตารางประวัติสไตล์ Excel
 
 ## รายการไฟล์และโฟลเดอร์ทั้งหมดสำหรับอัปโหลดขึ้น GitHub
 > หมายเหตุ: สำหรับการอัปโหลดขึ้น GitHub ผ่านมือถือ **ห้ามอัปโหลดโฟลเดอร์ `node_modules/`, `dist/`, `data/`** และไฟล์ที่เตรียมให้ไม่มีไฟล์ `.html` เพิ่มเติมให้เกิดปัญหาระหว่างอัปโหลด (มีเฉพาะไฟล์ `index.html` หลักของ Vite เท่านั้น)
 
 - `.env.example` — ตัวอย่างตัวแปรสภาพแวดล้อม
 - `.gitignore` — กำหนดไฟล์ที่ไม่ต้องอัปโหลด (`node_modules/`, `dist/`, `data/`)
+- `firebase-applet-config.json` — การตั้งค่าโปรเจกต์และฐานข้อมูล Firebase Firestore
+- `firebase-blueprint.json` — โครงสร้าง Schema ข้อมูล Firestore
+- `firestore.rules` — กฎความปลอดภัยฐานข้อมูล Firestore
 - `index.html` — หน้า HTML หลักของแอป Vite
 - `metadata.json` — ข้อมูลชื่อและคำอธิบายแอป
 - `package.json` — รายการแพ็กเกจและสคริปต์ (`dev`, `build`, `start`)
 - `README.md` — คู่มือและรายการตรวจสอบไฟล์ครบชุด
-- `server.ts` — Backend Express + WebSocket + บันทึกข้อมูลถาวร
+- `server.ts` — Backend Express (สำหรับรันบน Node.js และดาวน์โหลด Source Code ZIP)
 - `tsconfig.json` — การตั้งค่า TypeScript
 - `vercel.json` — การตั้งค่า Route สำหรับ Vercel
 - `vite.config.ts` — การตั้งค่า Vite + Tailwind CSS
 - `src/`
   - `App.tsx`
+  - `firebase.ts`
   - `index.css`
   - `main.tsx`
   - `assets/images/` (รูป 3D การ์ตูนรถไฟฟ้าทั้ง 4 ชนิด)
@@ -27,6 +31,7 @@
     - `BootScreen.tsx`
     - `BranchManagerPanel.tsx`
     - `ExcelHistoryTable.tsx`
+    - `FirestoreErrorBoundary.tsx`
     - `InkRipple.tsx`
     - `RepairDetailsModal.tsx`
     - `SourceExportPanel.tsx`

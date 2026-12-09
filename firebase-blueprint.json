@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "RepairLocation": {
+      "title": "RepairLocation",
+      "description": "Customer GPS or manual map pin coordinates and address landmark.",
+      "type": "object",
+      "properties": {
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "addressNote": { "type": "string", "maxLength": 240 },
+        "source": { "type": "string", "enum": ["gps", "manual"] }
+      },
+      "required": ["lat", "lng", "addressNote", "source"]
+    },
+    "StatusHistoryEntry": {
+      "title": "StatusHistoryEntry",
+      "description": "Single timeline entry recording a repair status transition.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "inspecting", "repairing", "completed"]
+        },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["status", "timestamp"]
+    },
+    "RepairTicket": {
+      "title": "RepairTicket",
+      "description": "EV repair dispatch ticket submitted by a customer and updated by technicians/admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "branchCode": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "vehicleType": { "type": "string", "enum": ["ebike", "etrike", "emoto", "eother"] },
+        "vehicleLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "issue": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "location": { "$ref": "#/entities/RepairLocation" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "inspecting", "repairing", "completed"]
+        },
+        "technicianNote": { "type": "string", "maxLength": 300 },
+        "estimatedCost": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "statusHistory": { "type": "array" }
+      },
+      "required": [
+        "id",
+        "code",
+        "branchCode",
+        "branchName",
+        "vehicleType",
+        "vehicleLabel",
+        "customerName",
+        "phone",
+        "issue",
+        "location",
+        "status",
+        "technicianNote",
+        "estimatedCost",
+        "createdAt",
+        "updatedAt",
+        "statusHistory"
+      ]
+    },
+    "ShopSettings": {
+      "title": "ShopSettings",
+      "description": "Public technician contact and shop display information for a branch.",
+      "type": "object",
+      "properties": {
+        "branchCode": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "technicianName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "technicianPhone": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["branchCode", "branchName", "technicianName", "technicianPhone", "updatedAt"]
+    },
+    "ShopAuth": {
+      "title": "ShopAuth",
+      "description": "Technician passcode configuration per branch.",
+      "type": "object",
+      "properties": {
+        "branchCode": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passcode": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["branchCode", "passcode", "updatedAt"]
+    },
+    "BranchLink": {
+      "title": "BranchLink",
+      "description": "Sub-branch access link, credentials, technician metadata, and expiry configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "password": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "technicianName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "technicianPhone": { "type": "string", "maxLength": 30 },
+        "expiresAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "createdAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": [
+        "id",
+        "code",
+        "branchName",
+        "username",
+        "password",
+        "technicianName",
+        "technicianPhone",
+        "expiresAt",
+        "createdAt",
+        "updatedAt",
+        "isActive"
+      ]
+    }
+  },
+  "firestore": {
+    "/repairs/{repairId}": {
+      "schema": { "$ref": "#/entities/RepairTicket" },
+      "description": "Real-time EV repair tickets shared across customer, technician, and admin devices."
+    },
+    "/shop_settings/{branchCode}": {
+      "schema": { "$ref": "#/entities/ShopSettings" },
+      "description": "Public shop and technician display settings keyed by branchCode."
+    },
+    "/shop_auth/{branchCode}": {
+      "schema": { "$ref": "#/entities/ShopAuth" },
+      "description": "Branch technician passcode records keyed by branchCode."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/BranchLink" },
+      "description": "Admin-managed branch links and expiry configuration."
+    }
+  }
+}
