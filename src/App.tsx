@@ -129,24 +129,35 @@ export default function App() {
     };
   }, []);
 
+  const alertedRepairIdsRef = useRef<Set<string>>(new Set());
+
+  const triggerIncomingRepairAlert = useCallback(
+    (repair: RepairTicket) => {
+      setIncomingAlert(repair);
+      playAlertChime();
+      if (voiceOn) {
+        speakThai(`มีงานแจ้งซ่อมใหม่ ${repair.vehicleLabel} จากคุณ ${repair.customerName}`);
+      }
+      triggerChromeNotification(
+        `แจ้งซ่อมใหม่: ${repair.vehicleLabel}`,
+        `${repair.customerName} (${repair.phone}) · ${repair.issue}`,
+        repair.id,
+      );
+    },
+    [voiceOn],
+  );
+
   const handleRepairCreated = useCallback(
     (repair: RepairTicket) => {
       const matchesTechBranch =
-        viewMode === 'technician' && (repair.branchCode || 'main') === branchCode;
-      if (viewMode === 'admin' || matchesTechBranch) {
-        setIncomingAlert(repair);
-        playAlertChime();
-        if (voiceOn) {
-          speakThai(`มีงานแจ้งซ่อมใหม่ ${repair.vehicleLabel} จากคุณ ${repair.customerName}`);
-        }
-        triggerChromeNotification(
-          `แจ้งซ่อมใหม่: ${repair.vehicleLabel}`,
-          `${repair.customerName} (${repair.phone}) · ${repair.issue}`,
-          repair.id,
-        );
+        viewMode === 'technician' && Boolean(techToken) && (repair.branchCode || 'main') === branchCode;
+      const matchesAdmin = viewMode === 'admin' && Boolean(adminToken) && !isBranchMode;
+      if (matchesAdmin || matchesTechBranch) {
+        alertedRepairIdsRef.current.add(repair.id);
+        triggerIncomingRepairAlert(repair);
       }
     },
-    [branchCode, viewMode, voiceOn],
+    [adminToken, branchCode, isBranchMode, techToken, triggerIncomingRepairAlert, viewMode],
   );
 
   const {
@@ -159,6 +170,7 @@ export default function App() {
     createRepair,
     updateRepair,
     deleteRepair,
+    clearRepairs,
     refresh,
   } = useRepairSocket({
     branchCode,
@@ -178,12 +190,48 @@ export default function App() {
     .filter((r): r is RepairTicket => Boolean(r));
 
   useEffect(() => {
-    if (activeTicketId && repairs.length > 0 && !activeTicket) {
+    if (!isLoading && activeTicketId && !activeTicket) {
       window.localStorage.removeItem(`${ACTIVE_TICKET_STORAGE_KEY}_${branchCode}`);
       setActiveTicketId(null);
       setShowStatusScreen(false);
     }
-  }, [activeTicketId, branchCode, repairs.length, activeTicket]);
+  }, [activeTicketId, branchCode, isLoading, activeTicket]);
+
+  // Alert Technician/Admin about unaccepted pending jobs as soon as they enter the dashboard
+  useEffect(() => {
+    const inAdmin = viewMode === 'admin' && Boolean(adminToken) && !isBranchMode;
+    const inTech = viewMode === 'technician' && Boolean(techToken);
+    if (!inAdmin && !inTech) {
+      alertedRepairIdsRef.current.clear();
+      setIncomingAlert(null);
+      return;
+    }
+    if (isLoading) return;
+
+    const pendingInScope = repairs.filter(
+      (r) =>
+        r.status === 'pending' &&
+        (inAdmin || (r.branchCode || 'main') === branchCode),
+    );
+    const unalerted = pendingInScope.filter(
+      (r) => !alertedRepairIdsRef.current.has(r.id),
+    );
+    if (unalerted.length > 0) {
+      for (const item of pendingInScope) {
+        alertedRepairIdsRef.current.add(item.id);
+      }
+      triggerIncomingRepairAlert(unalerted[0]);
+    }
+  }, [
+    adminToken,
+    branchCode,
+    isBranchMode,
+    isLoading,
+    repairs,
+    techToken,
+    triggerIncomingRepairAlert,
+    viewMode,
+  ]);
 
   // 1.1 Arrival voice prompt after boot screen finishes: "กรุณากดปุ่ม เพื่อแจ้งซ่อม" (1-2 times max)
   useEffect(() => {
@@ -490,6 +538,7 @@ export default function App() {
             onShopInfoUpdated={setShopInfo}
             onUpdateRepair={updateRepair}
             onDeleteRepair={deleteRepair}
+            onClearRepairs={clearRepairs}
             onLogout={() => {
               setAdminToken(null);
               setViewMode('customer');
@@ -511,6 +560,7 @@ export default function App() {
             onShopInfoUpdated={setShopInfo}
             onUpdateRepair={updateRepair}
             onDeleteRepair={deleteRepair}
+            onClearRepairs={clearRepairs}
             onLogout={() => {
               setTechToken(null);
               setViewMode('customer');
