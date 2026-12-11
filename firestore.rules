@@ -65,12 +65,13 @@ service cloud.firestore {
 
     function isValidShopSettings(data, branchCode) {
       return data.keys().hasAll(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'updatedAt'])
-        && data.keys().hasOnly(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'updatedAt'])
+        && data.keys().hasOnly(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'technicianAvatar', 'updatedAt'])
         && data.branchCode == branchCode
         && isValidId(data.branchCode) && data.branchCode.size() <= 64
         && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 100
         && data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 60
         && data.technicianPhone is string && data.technicianPhone.size() <= 30
+        && (!('technicianAvatar' in data) || (data.technicianAvatar is string && data.technicianAvatar.size() <= 45000))
         && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
     }
 
@@ -147,7 +148,7 @@ service cloud.firestore {
         && isValidShopSettings(incoming(), branchCode)
         && incoming().branchCode == existing().branchCode
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'branchName', 'technicianName', 'technicianPhone', 'updatedAt'
+          'branchName', 'technicianName', 'technicianPhone', 'technicianAvatar', 'updatedAt'
         ]);
       allow delete: if isValidId(branchCode) && existing().branchCode == branchCode;
     }

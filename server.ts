@@ -710,20 +710,75 @@ async function startServer() {
     return collected.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  app.get('/api/admin/source-files', requireAdmin, (_req, res) => {
-    const files = collectSourceFiles();
-    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-    let version = '1.3.0';
+  const PATCH_VERSION_BASE = '1.5.2';
+  const LATEST_PATCH_FILES = [
+    'firebase-blueprint.json',
+    'firestore.rules',
+    'index.html',
+    'package.json',
+    'README.md',
+    'server.ts',
+    'tsconfig.json',
+    'vite.config.ts',
+    'public/apple-touch-icon.png',
+    'public/icon.svg',
+    'public/pwa-192x192.png',
+    'public/pwa-512x512.png',
+    'public/pwa-maskable-512x512.png',
+    'src/App.tsx',
+    'src/main.tsx',
+    'src/assets/images/tech_profile_avatar_1796963391458.jpg',
+    'src/components/AdminDashboard.tsx',
+    'src/components/PWAInstallButton.tsx',
+    'src/components/SourceExportPanel.tsx',
+    'src/components/TechnicianSettingsPanel.tsx',
+    'src/constants/version.ts',
+    'src/hooks/usePWAInstall.ts',
+    'src/hooks/useRepairSocket.ts',
+    'src/types/repair.ts',
+    'src/utils/apiClient.ts',
+  ];
+
+  function getPackageVersion(): string {
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8')) as {
         version?: string;
       };
-      if (pkg.version) version = pkg.version;
+      if (pkg.version) return pkg.version;
     } catch {
       // ignore
     }
+    return '1.6.0';
+  }
+
+  function collectPatchFiles(): Array<{ path: string; size: number }> {
+    const collected: Array<{ path: string; size: number }> = [];
+    for (const relPath of LATEST_PATCH_FILES) {
+      const abs = path.join(__dirname, relPath);
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        collected.push({ path: relPath, size: fs.statSync(abs).size });
+      }
+    }
+    return collected.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  app.get('/api/admin/source-files', requireAdmin, (_req, res) => {
+    const files = collectSourceFiles();
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
     res.json({
-      version,
+      version: getPackageVersion(),
+      totalFiles: files.length,
+      totalBytes,
+      files,
+    });
+  });
+
+  app.get('/api/admin/patch-files', requireAdmin, (_req, res) => {
+    const files = collectPatchFiles();
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+    res.json({
+      version: getPackageVersion(),
+      baseVersion: PATCH_VERSION_BASE,
       totalFiles: files.length,
       totalBytes,
       files,
@@ -747,16 +802,7 @@ async function startServer() {
         compressionOptions: { level: 6 },
       });
 
-      let version = '1.3.0';
-      try {
-        const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf-8')) as {
-          version?: string;
-        };
-        if (pkg.version) version = pkg.version;
-      } catch {
-        // ignore
-      }
-
+      const version = getPackageVersion();
       const filename = `ev-care-v${version}-source.zip`;
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -764,6 +810,34 @@ async function startServer() {
       res.send(zipBuffer);
     } catch {
       res.status(500).json({ error: 'ไม่สามารถสร้างไฟล์ ZIP ได้' });
+    }
+  });
+
+  app.get('/api/admin/patch-zip', requireAdmin, async (_req, res) => {
+    try {
+      const files = collectPatchFiles();
+      const zip = new JSZip();
+
+      for (const file of files) {
+        const abs = path.join(__dirname, file.path);
+        const buf = fs.readFileSync(abs);
+        zip.file(file.path, buf);
+      }
+
+      const zipBuffer = await zip.generateAsync({
+        type: 'nodebuffer',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 },
+      });
+
+      const version = getPackageVersion();
+      const filename = `ev-care-v${version}-patch.zip`;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', String(zipBuffer.length));
+      res.send(zipBuffer);
+    } catch {
+      res.status(500).json({ error: 'ไม่สามารถสร้างไฟล์ Patch ZIP ได้' });
     }
   });
 

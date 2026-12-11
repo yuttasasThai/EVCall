@@ -79,6 +79,7 @@
         "branchName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "technicianName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "technicianPhone": { "type": "string", "maxLength": 30 },
+        "technicianAvatar": { "type": "string", "maxLength": 45000 },
         "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
       },
       "required": ["branchCode", "branchName", "technicianName", "technicianPhone", "updatedAt"]
