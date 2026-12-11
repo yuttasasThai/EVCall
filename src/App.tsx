@@ -19,6 +19,7 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { AuthGateModal } from './components/AuthGateModal';
 import { BootScreen } from './components/BootScreen';
 import { RippleButton, RippleLayer, useInkRipple } from './components/InkRipple';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { RepairDetailsModal } from './components/RepairDetailsModal';
 import { VehicleSelectorModal } from './components/VehicleSelectorModal';
 import { VEHICLE_OPTIONS, type VehicleOption } from './constants/vehicles';
@@ -795,6 +796,9 @@ export default function App() {
                   </div>
                 )}
               </section>
+
+              {/* Phone Home-Screen Shortcut Install Bar */}
+              <PWAInstallButton />
 
               {/* Program Version displayed cleanly on Main Screen */}
               <footer className="text-[11px] sm:text-xs text-slate-400 font-mono-tabular break-words text-center">
