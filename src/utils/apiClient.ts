@@ -90,6 +90,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       branchName: 'ไม่พบสาขา',
       technicianName: DEFAULT_TECH_NAME,
       technicianPhone: DEFAULT_TECH_PHONE,
+      technicianAvatar: '',
       isExpired: true,
       isNotFound: true,
       expiresAt: null,
@@ -105,12 +106,14 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           branchName?: string;
           technicianName?: string;
           technicianPhone?: string;
+          technicianAvatar?: string;
         };
         return {
           branchCode: 'main',
           branchName: data.branchName || 'สาขาหลัก',
           technicianName: data.technicianName || DEFAULT_TECH_NAME,
           technicianPhone: data.technicianPhone ?? DEFAULT_TECH_PHONE,
+          technicianAvatar: typeof data.technicianAvatar === 'string' ? data.technicianAvatar : '',
           isExpired: false,
           isNotFound: false,
           expiresAt: null,
@@ -121,6 +124,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
         branchName: 'สาขาหลัก',
         technicianName: DEFAULT_TECH_NAME,
         technicianPhone: DEFAULT_TECH_PHONE,
+        technicianAvatar: '',
         isExpired: false,
         isNotFound: false,
         expiresAt: null,
@@ -140,6 +144,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
         branchName: 'ไม่พบสาขา',
         technicianName: DEFAULT_TECH_NAME,
         technicianPhone: DEFAULT_TECH_PHONE,
+        technicianAvatar: '',
         isExpired: true,
         isNotFound: true,
         expiresAt: null,
@@ -153,6 +158,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
     let settingsData: {
       technicianName?: string;
       technicianPhone?: string;
+      technicianAvatar?: string;
     } | null = null;
     try {
       const sSnap = await getDoc(doc(db, 'shop_settings', code));
@@ -160,6 +166,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
         settingsData = sSnap.data() as {
           technicianName?: string;
           technicianPhone?: string;
+          technicianAvatar?: string;
         };
       }
     } catch (err) {
@@ -172,6 +179,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       technicianName:
         settingsData?.technicianName || branch.technicianName || 'ช่างประจำสาขา',
       technicianPhone: settingsData?.technicianPhone ?? branch.technicianPhone ?? '',
+      technicianAvatar:
+        typeof settingsData?.technicianAvatar === 'string' ? settingsData.technicianAvatar : '',
       isExpired: expired,
       isNotFound: false,
       expiresAt: branch.expiresAt,
@@ -699,7 +708,7 @@ export async function apiUpdateTechSettings(
     }
   }
 
-  const settingsDoc = {
+  const settingsDoc: Record<string, string> = {
     branchCode: code,
     branchName,
     technicianName: safeTechName,
@@ -707,8 +716,12 @@ export async function apiUpdateTechSettings(
     updatedAt: now,
   };
 
+  if (typeof payload.technicianAvatar === 'string') {
+    settingsDoc.technicianAvatar = payload.technicianAvatar.trim().slice(0, 45000);
+  }
+
   try {
-    await setDoc(doc(db, 'shop_settings', code), settingsDoc);
+    await setDoc(doc(db, 'shop_settings', code), settingsDoc, { merge: true });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `shop_settings/${code}`);
   }
@@ -893,13 +906,17 @@ export async function apiUpdateBranch(
   }
 
   try {
-    await setDoc(doc(db, 'shop_settings', updated.code), {
-      branchCode: updated.code,
-      branchName: updated.branchName,
-      technicianName: updated.technicianName,
-      technicianPhone: updated.technicianPhone,
-      updatedAt: now,
-    });
+    await setDoc(
+      doc(db, 'shop_settings', updated.code),
+      {
+        branchCode: updated.code,
+        branchName: updated.branchName,
+        technicianName: updated.technicianName,
+        technicianPhone: updated.technicianPhone,
+        updatedAt: now,
+      },
+      { merge: true },
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `shop_settings/${updated.code}`);
   }
