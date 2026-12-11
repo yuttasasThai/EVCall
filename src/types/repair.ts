@@ -55,6 +55,7 @@ export interface PublicShopInfo {
   branchName: string;
   technicianName: string;
   technicianPhone: string;
+  technicianAvatar?: string;
   isExpired: boolean;
   isNotFound: boolean;
   expiresAt: string | null;
@@ -64,6 +65,7 @@ export interface TechnicianSettingsPayload {
   branchCode: string;
   technicianName: string;
   technicianPhone: string;
+  technicianAvatar?: string;
   newPasscode?: string;
   currentPasscode?: string;
 }
