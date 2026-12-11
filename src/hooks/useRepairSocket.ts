@@ -36,6 +36,7 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
     branchName: branchCode === 'main' ? 'สาขาหลัก' : 'กำลังตรวจสอบสาขา...',
     technicianName: 'สมชาย',
     technicianPhone: '080-000-0000',
+    technicianAvatar: '',
     isExpired: false,
     isNotFound: false,
     expiresAt: null,
@@ -153,12 +154,17 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
               branchName?: string;
               technicianName?: string;
               technicianPhone?: string;
+              technicianAvatar?: string;
             };
             setShopInfo((prev) => ({
               ...prev,
               branchName: data.branchName || prev.branchName,
               technicianName: data.technicianName || prev.technicianName,
               technicianPhone: data.technicianPhone ?? prev.technicianPhone,
+              technicianAvatar:
+                typeof data.technicianAvatar === 'string'
+                  ? data.technicianAvatar
+                  : prev.technicianAvatar,
             }));
           }
         },
