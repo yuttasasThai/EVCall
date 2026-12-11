@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="outerRing" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#dbeafe" />
+    </radialGradient>
+    <radialGradient id="blueOrb" cx="34%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="28%" stop-color="#38bdf8" />
+      <stop offset="65%" stop-color="#0284c7" />
+      <stop offset="90%" stop-color="#0369a1" />
+      <stop offset="100%" stop-color="#0c4a6e" />
+    </radialGradient>
+    <linearGradient id="boltGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="100%" stop-color="#facc15" />
+    </linearGradient>
+    <filter id="dropShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0369a1" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- Outer subtle 3D rim -->
+  <circle cx="256" cy="256" r="240" fill="url(#outerRing)" stroke="#bae6fd" stroke-width="6" />
+
+  <!-- Core 3D sky-blue orb -->
+  <circle cx="256" cy="256" r="212" fill="url(#blueOrb)" filter="url(#dropShadow)" />
+
+  <!-- Top glossy specular highlight -->
+  <ellipse cx="256" cy="126" rx="108" ry="34" fill="#ffffff" fill-opacity="0.28" />
+
+  <!-- Center translucent icon ring (matches home button) -->
+  <circle cx="256" cy="252" r="108" fill="#ffffff" fill-opacity="0.16" stroke="#ffffff" stroke-opacity="0.38" stroke-width="5" />
+
+  <!-- Crisp white wrench -->
+  <g transform="translate(178, 174) scale(6.5)" fill="none" stroke="#ffffff" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+  </g>
+
+  <!-- Yellow electric lightning bolt accent -->
+  <path
+    d="M326 244 L290 308 H320 L306 364 L360 292 H328 Z"
+    fill="url(#boltGrad)"
+    stroke="#ca8a04"
+    stroke-width="4"
+    stroke-linejoin="round"
+  />
+</svg>
