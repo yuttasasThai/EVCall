@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import defaultTechAvatar from '../assets/images/tech_profile_avatar_1796963391458.jpg';
 import { VEHICLE_OPTIONS } from '../constants/vehicles';
 import {
   REPAIR_STATUS_STEPS,
@@ -86,6 +87,8 @@ export function AdminDashboard({
   const [refreshing, setRefreshing] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [confirmDeleteTicket, setConfirmDeleteTicket] = useState<RepairTicket | null>(null);
+  const [deletingTicketId, setDeletingTicketId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string>('');
 
   const authHeaders: Record<string, string> = {};
@@ -193,6 +196,37 @@ export function AdminDashboard({
     }
   };
 
+  const handleConfirmDeleteSingleTicket = async () => {
+    if (!confirmDeleteTicket || deletingTicketId) return;
+    const target = confirmDeleteTicket;
+    setDeletingTicketId(target.id);
+    try {
+      await onDeleteRepair(target.id, authHeaders);
+      if (incomingAlert && incomingAlert.id === target.id) {
+        onDismissAlert();
+      }
+      setNoteDrafts((prev) => {
+        const next = { ...prev };
+        delete next[target.id];
+        return next;
+      });
+      setCostDrafts((prev) => {
+        const next = { ...prev };
+        delete next[target.id];
+        return next;
+      });
+      setConfirmDeleteTicket(null);
+      setToastMsg(`ลบคิวงาน ${target.code} เรียบร้อยแล้ว`);
+      window.setTimeout(() => setToastMsg(''), 3500);
+    } catch (err) {
+      setConfirmDeleteTicket(null);
+      setToastMsg(err instanceof Error ? err.message : 'ไม่สามารถลบคิวงานได้ กรุณาลองใหม่');
+      window.setTimeout(() => setToastMsg(''), 4000);
+    } finally {
+      setDeletingTicketId(null);
+    }
+  };
+
   return (
     <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5">
       {/* Real-time Incoming Repair Popup Alert */}
@@ -256,36 +290,66 @@ export function AdminDashboard({
       )}
 
       {/* Control Top Card */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg sm:text-xl font-bold text-slate-900">
-            {role === 'admin'
-              ? 'ศูนย์ควบคุม Admin (ผู้ดูแลระบบสูงสุด)'
-              : `หน้าสำหรับช่าง · ${shopInfo.branchName}`}
-          </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
-            <span
-              className={
-                isServerMode === false
-                  ? 'text-amber-700 font-semibold'
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+              {role === 'admin'
+                ? 'ศูนย์ควบคุม Admin (ผู้ดูแลระบบสูงสุด)'
+                : `หน้าสำหรับช่าง · ${shopInfo.branchName}`}
+            </h1>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
+              <span
+                className={
+                  isServerMode === false
+                    ? 'text-amber-700 font-semibold'
+                    : isConnected
+                      ? 'text-emerald-700 font-medium'
+                      : 'text-slate-500'
+                }
+              >
+                {isServerMode === false
+                  ? 'โหมดจำลองในเครื่องนี้'
                   : isConnected
-                    ? 'text-emerald-700 font-medium'
-                    : 'text-slate-500'
-              }
-            >
-              {isServerMode === false
-                ? 'โหมดจำลองในเครื่องนี้'
-                : isConnected
-                  ? 'เชื่อมต่อคลาวด์เรียลไทม์ (Firebase)'
-                  : 'กำลังเชื่อมต่อฐานข้อมูลคลาวด์...'}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>ช่าง{shopInfo.technicianName}</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">งานค้างดำเนินการ {activeJobs.length} งาน</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">ซ่อมเสร็จแล้ว {completedCount} งาน</span>
+                    ? 'เชื่อมต่อคลาวด์เรียลไทม์ (Firebase)'
+                    : 'กำลังเชื่อมต่อฐานข้อมูลคลาวด์...'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>ช่าง{shopInfo.technicianName}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">งานค้างดำเนินการ {activeJobs.length} งาน</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">ซ่อมเสร็จแล้ว {completedCount} งาน</span>
+            </div>
           </div>
+
+          {role === 'technician' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              title="แตะเพื่อเปลี่ยนรูปโปรไฟล์ช่าง"
+              aria-label={`โปรไฟล์ช่าง${shopInfo.technicianName}`}
+              className="flex items-center gap-2.5 pl-2 pr-1.5 py-1 rounded-2xl hover:bg-slate-50 transition-colors shrink-0 text-right group"
+            >
+              <div className="hidden sm:block leading-tight">
+                <p className="text-xs font-bold text-slate-900 group-hover:text-sky-700 transition-colors">
+                  ช่าง{shopInfo.technicianName}
+                </p>
+                <p className="text-[11px] text-slate-500">แตะเพื่อแก้ไขรูป</p>
+              </div>
+              <div className="relative shrink-0">
+                <img
+                  src={shopInfo.technicianAvatar || defaultTechAvatar}
+                  alt={`รูปโปรไฟล์ช่าง${shopInfo.technicianName}`}
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover border-2 border-sky-200 bg-slate-50 shadow-sm"
+                />
+                <span
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white absolute right-0 bottom-0"
+                />
+              </div>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -514,6 +578,18 @@ export function AdminDashboard({
                         </div>
                       </div>
                     </div>
+
+                    <button
+                      type="button"
+                      disabled={deletingTicketId === ticket.id}
+                      onClick={() => setConfirmDeleteTicket(ticket)}
+                      title={`ลบคิวงาน ${ticket.code}`}
+                      aria-label={`ลบคิวงาน ${ticket.code}`}
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>ลบคิว</span>
+                    </button>
                   </div>
 
                   <div className="text-sm text-slate-800 bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-100">
@@ -667,6 +743,62 @@ export function AdminDashboard({
                   <Trash2 className="w-4 h-4" />
                 )}
                 {clearing ? 'กำลังล้าง...' : 'ยืนยันล้างข้อมูล'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Single-Ticket Delete Modal */}
+      {confirmDeleteTicket && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-sm p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-ticket-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingTicketId) {
+              setConfirmDeleteTicket(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-sm bg-white rounded-3xl border border-rose-200 shadow-2xl p-5 sm:p-6 space-y-4 text-center">
+            <div className="w-12 h-12 mx-auto rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 id="delete-ticket-title" className="text-base sm:text-lg font-bold text-slate-900">
+                ยืนยันการลบคิวงาน
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                คุณต้องการลบคิวงาน <span className="font-mono-tabular font-bold">{confirmDeleteTicket.code}</span>{' '}
+                ของลูกค้า &ldquo;{confirmDeleteTicket.customerName}&rdquo; ({confirmDeleteTicket.vehicleLabel}) ใช่หรือไม่?
+              </p>
+              <p className="text-xs text-rose-600 font-medium">
+                คิวงานนี้จะถูกลบออกจากระบบทันทีและไม่สามารถกู้คืนได้
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={Boolean(deletingTicketId)}
+                onClick={() => setConfirmDeleteTicket(null)}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 transition-colors disabled:opacity-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingTicketId)}
+                onClick={() => void handleConfirmDeleteSingleTicket()}
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+              >
+                {deletingTicketId ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                {deletingTicketId ? 'กำลังลบ...' : 'ยืนยันลบคิวนี้'}
               </button>
             </div>
           </div>

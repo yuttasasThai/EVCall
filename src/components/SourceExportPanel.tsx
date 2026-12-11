@@ -6,6 +6,7 @@ import {
   FileCode2,
   FolderTree,
   Loader2,
+  PackageCheck,
   Search,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -23,6 +24,10 @@ interface SourceInventoryResponse {
   files: SourceFileEntry[];
 }
 
+interface PatchInventoryResponse extends SourceInventoryResponse {
+  baseVersion: string;
+}
+
 interface SourceExportPanelProps {
   adminToken: string;
 }
@@ -35,9 +40,12 @@ function formatBytes(bytes: number): string {
 
 export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
   const [inventory, setInventory] = useState<SourceInventoryResponse | null>(null);
+  const [patchInventory, setPatchInventory] = useState<PatchInventoryResponse | null>(null);
+  const [viewFilter, setViewFilter] = useState<'patch' | 'all'>('patch');
   const [serverReady, setServerReady] = useState<boolean>(true);
   const [loading, setLoading] = useState(true);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [downloadingPatchZip, setDownloadingPatchZip] = useState(false);
   const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
@@ -50,13 +58,26 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       if (!hasExpress) {
         return;
       }
-      const res = await fetch('/api/admin/source-files', {
-        headers: { 'x-admin-token': adminToken },
-      });
-      const ct = res.headers.get('content-type') || '';
-      if (!res.ok || !ct.includes('application/json')) return;
-      const data = (await res.json()) as SourceInventoryResponse;
-      setInventory(data);
+      const [sourceRes, patchRes] = await Promise.all([
+        fetch('/api/admin/source-files', {
+          headers: { 'x-admin-token': adminToken },
+        }),
+        fetch('/api/admin/patch-files', {
+          headers: { 'x-admin-token': adminToken },
+        }),
+      ]);
+
+      const sourceCt = sourceRes.headers.get('content-type') || '';
+      if (sourceRes.ok && sourceCt.includes('application/json')) {
+        const data = (await sourceRes.json()) as SourceInventoryResponse;
+        setInventory(data);
+      }
+
+      const patchCt = patchRes.headers.get('content-type') || '';
+      if (patchRes.ok && patchCt.includes('application/json')) {
+        const patchData = (await patchRes.json()) as PatchInventoryResponse;
+        setPatchInventory(patchData);
+      }
     } finally {
       setLoading(false);
     }
@@ -66,12 +87,19 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
     void fetchInventory();
   }, [fetchInventory]);
 
-  const filteredFiles = useMemo(() => {
-    if (!inventory) return [];
+  const activeFiles = useMemo(() => {
+    const sourceList =
+      viewFilter === 'patch' && patchInventory
+        ? patchInventory.files
+        : inventory?.files || [];
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return inventory.files;
-    return inventory.files.filter((f) => f.path.toLowerCase().includes(q));
-  }, [inventory, searchQuery]);
+    if (!q) return sourceList;
+    return sourceList.filter((f) => f.path.toLowerCase().includes(q));
+  }, [inventory, patchInventory, searchQuery, viewFilter]);
+
+  const patchPathSet = useMemo(() => {
+    return new Set((patchInventory?.files || []).map((f) => f.path));
+  }, [patchInventory]);
 
   const handleDownloadZip = async () => {
     setDownloadingZip(true);
@@ -88,16 +116,46 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `ev-care-v${inventory?.version || '1.5.2'}-source.zip`;
+      link.download = `ev-care-v${inventory?.version || '1.6.0'}-source.zip`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      setStatusMessage('ดาวน์โหลดแพ็กเกจ Source Code (.zip) เรียบร้อยแล้ว');
+      setStatusMessage('ดาวน์โหลดแพ็กเกจ Source Code ฉบับเต็ม (.zip) เรียบร้อยแล้ว');
     } catch {
       setStatusMessage('เกิดข้อผิดพลาดระหว่างสร้างไฟล์ ZIP');
     } finally {
       setDownloadingZip(false);
+    }
+  };
+
+  const handleDownloadPatchZip = async () => {
+    setDownloadingPatchZip(true);
+    setStatusMessage('');
+    try {
+      const res = await fetch('/api/admin/patch-zip', {
+        headers: { 'x-admin-token': adminToken },
+      });
+      if (!res.ok) {
+        setStatusMessage('ไม่สามารถดาวน์โหลดไฟล์ Patch ZIP ได้');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `ev-care-v${patchInventory?.version || inventory?.version || '1.6.0'}-patch.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setStatusMessage(
+        `ดาวน์โหลดเฉพาะไฟล์ Patch (.zip) จำนวน ${patchInventory?.totalFiles || ''} ไฟล์เรียบร้อยแล้ว`,
+      );
+    } catch {
+      setStatusMessage('เกิดข้อผิดพลาดระหว่างสร้างไฟล์ Patch ZIP');
+    } finally {
+      setDownloadingPatchZip(false);
     }
   };
 
@@ -132,7 +190,7 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
           <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              การดาวน์โหลด Source Code (.zip) ใช้ได้เฉพาะตอนรัน Node Server
+              การดาวน์โหลด Source Code และ Patch (.zip) ใช้ได้เฉพาะตอนรัน Node Server
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-1">
               ขณะนี้แอปกำลังรันบนโหมด Static Hosting (เช่น Vercel) จึงไม่มีไฟล์ต้นฉบับอยู่บนเซิร์ฟเวอร์
@@ -146,50 +204,72 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
 
   return (
     <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
         <div>
           <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
             <FileArchive className="w-5 h-5 text-sky-600" />
-            ดาวน์โหลด Source Code โปรแกรม (เฉพาะ Admin)
+            ดาวน์โหลด Source Code และไฟล์ Patch (เฉพาะ Admin)
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            รวมไฟล์โปรเจกต์ครบทุกโฟลเดอร์สำหรับอัปโหลดขึ้น GitHub (คัดแยก node_modules, dist และ data ออกให้เรียบร้อยแล้ว)
+            เลือกโหลดเฉพาะไฟล์ที่แก้ไข (Patch) เพื่ออัปเดต GitHub อย่างรวดเร็ว หรือโหลดโปรเจกต์ครบชุดทั้งระบบ
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={loading || downloadingZip}
-          onClick={() => void handleDownloadZip()}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shadow-sm shrink-0 disabled:opacity-60"
-        >
-          {downloadingZip ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Download className="w-4 h-4" />
-          )}
-          {downloadingZip ? 'กำลังบีบอัดไฟล์...' : 'ดาวน์โหลด Source Code (.zip)'}
-        </button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={loading || downloadingPatchZip || downloadingZip}
+            onClick={() => void handleDownloadPatchZip()}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
+          >
+            {downloadingPatchZip ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <PackageCheck className="w-4 h-4" />
+            )}
+            <span>
+              {downloadingPatchZip
+                ? 'กำลังบีบอัด Patch...'
+                : `โหลดเฉพาะไฟล์ Patch (.zip)${patchInventory ? ` · ${patchInventory.totalFiles} ไฟล์` : ''}`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={loading || downloadingZip || downloadingPatchZip}
+            onClick={() => void handleDownloadZip()}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
+          >
+            {downloadingZip ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            {downloadingZip ? 'กำลังบีบอัด...' : 'ดาวน์โหลด Source Code (.zip)'}
+          </button>
+        </div>
       </div>
 
       {inventory && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <span className="text-xs text-slate-500 block">เวอร์ชันโปรแกรม</span>
+            <span className="text-xs text-slate-500 block">เวอร์ชันโปรแกรมล่าสุด</span>
             <span className="text-lg font-bold text-slate-900 font-mono-tabular">
               v{inventory.version}
             </span>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <span className="text-xs text-slate-500 block">จำนวนไฟล์ทั้งหมด</span>
-            <span className="text-lg font-bold text-slate-900 font-mono-tabular">
-              {inventory.totalFiles} ไฟล์
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+            <span className="text-xs text-emerald-700 block">
+              ไฟล์ Patch ({patchInventory ? `จาก v${patchInventory.baseVersion}` : 'อัปเดตล่าสุด'})
+            </span>
+            <span className="text-lg font-bold text-emerald-900 font-mono-tabular">
+              {patchInventory ? `${patchInventory.totalFiles} ไฟล์ (${formatBytes(patchInventory.totalBytes)})` : '...'}
             </span>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <span className="text-xs text-slate-500 block">ขนาดรวมก่อนบีบอัด</span>
+            <span className="text-xs text-slate-500 block">โปรเจกต์ทั้งหมด</span>
             <span className="text-lg font-bold text-slate-900 font-mono-tabular">
-              {formatBytes(inventory.totalBytes)}
+              {inventory.totalFiles} ไฟล์ ({formatBytes(inventory.totalBytes)})
             </span>
           </div>
         </div>
@@ -198,10 +278,10 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-900 space-y-1">
         <p className="font-semibold flex items-center gap-1.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          ตรวจสอบความพร้อมอัปโหลด GitHub ผ่านมือถือเรียบร้อย
+          ตรวจสอบไฟล์ไอคอนทางลัด PWA และความพร้อมอัปโหลด GitHub เรียบร้อย
         </p>
         <p className="text-emerald-800">
-          แพ็กเกจนี้ประกอบด้วยโค้ดและรูปภาพครบทุกโฟลเดอร์ ไม่มีไฟล์ .html ส่วนเกิน (มีเฉพาะ index.html หลัก) และไม่รวมโฟลเดอร์ node_modules/ หรือ data/
+          แพ็กเกจ Patch รวมไฟล์ที่ปรับปรุงใหม่ทั้งหมด (ไอคอนหน้าจอโทรศัพท์ PWA 4 ขนาด, รูปโปรไฟล์ช่าง, ปุ่มลบคิวรายรายการ และกฎ Firebase) โดยตัดไฟล์ node_modules/, dist/ และ data/ ออกเรียบร้อยแล้ว
         </p>
       </div>
 
@@ -212,11 +292,38 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       )}
 
       <div className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h3 className="text-xs sm:text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-            <FolderTree className="w-4 h-4 text-slate-500" />
-            รายชื่อไฟล์และโฟลเดอร์ในแพ็กเกจ ({filteredFiles.length})
-          </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-xs sm:text-sm font-semibold text-slate-800 flex items-center gap-1.5 mr-1">
+              <FolderTree className="w-4 h-4 text-slate-500" />
+              รายชื่อไฟล์ ({activeFiles.length})
+            </h3>
+            <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewFilter('patch')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                  viewFilter === 'patch'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                เฉพาะไฟล์ Patch ({patchInventory?.totalFiles || 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewFilter('all')}
+                className={`px-2.5 py-1 rounded-md font-semibold transition-colors ${
+                  viewFilter === 'all'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                ไฟล์ทั้งหมด ({inventory?.totalFiles || 0})
+              </button>
+            </div>
+          </div>
+
           <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -234,7 +341,7 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
             <div className="p-6 text-center text-xs text-slate-500">
               กำลังตรวจสอบไฟล์ทั้งหมดในโปรเจกต์...
             </div>
-          ) : filteredFiles.length === 0 ? (
+          ) : activeFiles.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500">ไม่พบไฟล์ที่ค้นหา</div>
           ) : (
             <table className="w-full border-collapse text-xs">
@@ -252,30 +359,38 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredFiles.map((file) => (
-                  <tr key={file.path} className="hover:bg-slate-50">
-                    <td className="py-2 px-3 font-mono-tabular text-slate-800 break-all">
-                      <span className="inline-flex items-center gap-1.5">
-                        <FileCode2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        {file.path}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono-tabular text-slate-500 whitespace-nowrap">
-                      {formatBytes(file.size)}
-                    </td>
-                    <td className="py-1.5 px-3 text-center">
-                      <button
-                        type="button"
-                        disabled={downloadingFile === file.path}
-                        onClick={() => void handleDownloadSingleFile(file.path)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 text-sky-700 font-medium inline-flex items-center gap-1 whitespace-nowrap"
-                      >
-                        <Download className="w-3 h-3" />
-                        โหลด
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {activeFiles.map((file) => {
+                  const isPatchFile = patchPathSet.has(file.path);
+                  return (
+                    <tr key={file.path} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-mono-tabular text-slate-800 break-all">
+                        <span className="inline-flex items-center gap-1.5 flex-wrap">
+                          <FileCode2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>{file.path}</span>
+                          {viewFilter === 'all' && isPatchFile && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-sans font-semibold">
+                              Patch
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-tabular text-slate-500 whitespace-nowrap">
+                        {formatBytes(file.size)}
+                      </td>
+                      <td className="py-1.5 px-3 text-center">
+                        <button
+                          type="button"
+                          disabled={downloadingFile === file.path}
+                          onClick={() => void handleDownloadSingleFile(file.path)}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 text-sky-700 font-medium inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <Download className="w-3 h-3" />
+                          โหลด
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

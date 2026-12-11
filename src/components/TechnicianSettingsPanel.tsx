@@ -1,5 +1,6 @@
-import { KeyRound, Loader2, Phone, Save, User, Volume2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Camera, KeyRound, Loader2, Phone, RotateCcw, Save, User, Volume2 } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import defaultTechAvatar from '../assets/images/tech_profile_avatar_1796963391458.jpg';
 import type { PublicShopInfo } from '../types/repair';
 import { apiUpdateTechSettings } from '../utils/apiClient';
 import { speakThai } from '../utils/voice';
@@ -10,6 +11,41 @@ interface TechnicianSettingsPanelProps {
   onUpdated: (shop: PublicShopInfo) => void;
 }
 
+async function resizeAvatarToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+      el.src = objectUrl;
+    });
+
+    const size = 160;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('เบราว์เซอร์ไม่รองรับการประมวลผลรูปภาพ');
+    }
+
+    const minSide = Math.min(img.width, img.height);
+    const sx = Math.max(0, (img.width - minSide) / 2);
+    const sy = Math.max(0, (img.height - minSide) / 2);
+
+    ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    if (dataUrl.length > 42000) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function TechnicianSettingsPanel({
   shopInfo,
   authHeaders,
@@ -17,10 +53,35 @@ export function TechnicianSettingsPanel({
 }: TechnicianSettingsPanelProps) {
   const [technicianName, setTechnicianName] = useState(shopInfo.technicianName);
   const [technicianPhone, setTechnicianPhone] = useState(shopInfo.technicianPhone);
+  const [technicianAvatar, setTechnicianAvatar] = useState(shopInfo.technicianAvatar || '');
   const [newPasscode, setNewPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setTechnicianName(shopInfo.technicianName);
+    setTechnicianPhone(shopInfo.technicianPhone);
+    setTechnicianAvatar(shopInfo.technicianAvatar || '');
+  }, [shopInfo.branchCode, shopInfo.technicianName, shopInfo.technicianPhone, shopInfo.technicianAvatar]);
+
+  const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setMessage(null);
+    try {
+      const dataUrl = await resizeAvatarToDataUrl(file);
+      setTechnicianAvatar(dataUrl);
+    } catch (err) {
+      setMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาเลือกรูปอื่น',
+      });
+    }
+  };
 
   const handlePreviewVoice = () => {
     const name = technicianName.trim() || 'สมชาย';
@@ -57,6 +118,7 @@ export function TechnicianSettingsPanel({
           branchCode: shopInfo.branchCode,
           technicianName: technicianName.trim(),
           technicianPhone: technicianPhone.trim(),
+          technicianAvatar,
           newPasscode: newPasscode.trim() || undefined,
         },
         authHeaders,
@@ -67,7 +129,7 @@ export function TechnicianSettingsPanel({
       setConfirmPasscode('');
       setMessage({
         type: 'ok',
-        text: 'บันทึกการตั้งค่าช่างเรียบร้อย ข้อมูลแสดงผลบนหน้าลูกค้าและเสียงขอบคุณถูกอัปเดตทันที',
+        text: 'บันทึกการตั้งค่าช่างเรียบร้อย ข้อมูลรูปโปรไฟล์และเสียงขอบคุณถูกอัปเดตทันที',
       });
     } catch (err) {
       setMessage({
@@ -86,11 +148,58 @@ export function TechnicianSettingsPanel({
           ตั้งค่าข้อมูลช่างและรหัสเข้าใช้งาน ({shopInfo.branchName})
         </h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          ชื่อและเบอร์โทรช่างจะแสดงในหน้าติดตามสถานะของลูกค้า และใช้ในเสียงพูดขอบคุณหลังลูกค้ากดแจ้งซ่อม
+          รูปโปรไฟล์จะแสดงที่มุมขวาบนของโหมดช่าง ส่วนชื่อและเบอร์โทรจะแสดงในหน้าติดตามสถานะของลูกค้า
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="pt-4 space-y-4">
+        {/* Technician Profile Avatar Picker */}
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <img
+              src={technicianAvatar || defaultTechAvatar}
+              alt={`รูปโปรไฟล์ช่าง${technicianName || 'สมชาย'}`}
+              className="w-16 h-16 rounded-full object-cover border-2 border-sky-200 bg-white shadow-sm shrink-0"
+            />
+            <div>
+              <p className="text-xs sm:text-sm font-semibold text-slate-900">
+                รูปโปรไฟล์ช่าง (มุมขวาหน้าโหมดช่าง)
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                รองรับไฟล์รูปภาพจากมือถือหรือคอมพิวเตอร์ ระบบจะย่อขนาดให้อัตโนมัติแล้วกดบันทึก
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => void handleAvatarFileChange(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-sky-200 text-sky-700 text-xs font-semibold hover:bg-sky-50 inline-flex items-center gap-1.5"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              เลือกรูปโปรไฟล์
+            </button>
+            {technicianAvatar && (
+              <button
+                type="button"
+                onClick={() => setTechnicianAvatar('')}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-100 inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                ใช้รูปเริ่มต้น
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="set-tech-name" className="block text-xs font-semibold text-slate-700 mb-1">
