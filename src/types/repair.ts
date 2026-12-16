@@ -70,6 +70,18 @@ export interface TechnicianSettingsPayload {
   currentPasscode?: string;
 }
 
+export type NotificationChannelType = 'line_oa' | 'webhook';
+
+export interface ShopNotificationConfig {
+  branchCode: string;
+  enabled: boolean;
+  channel: NotificationChannelType;
+  lineChannelAccessToken: string;
+  lineDestinationId: string;
+  webhookUrl: string;
+  updatedAt?: string;
+}
+
 export interface BranchLink {
   id: string;
   code: string;
