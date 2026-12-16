@@ -1,6 +1,6 @@
-# EV Care - โปรแกรมแจ้งซ่อมรถไฟฟ้าออนไลน์ (v1.6.0)
+# EV Care - โปรแกรมแจ้งซ่อมรถไฟฟ้าออนไลน์ (v1.6.1)
 
-ระบบแจ้งซ่อมรถไฟฟ้าออนไลน์แบบเรียลไทม์ รองรับมือถือและเดสก์ท็อป เชื่อมต่อฐานข้อมูลกลาง Firebase Cloud Firestore ใช้งานข้ามเครื่องได้จริงทั้งบน Vercel และ Node.js พร้อมปุ่มสร้างทางลัดลงหน้าจอมือถือ (PWA) รูปโปรไฟล์ช่าง ปุ่มลบคิวงานรายรายการ ดาวน์โหลด Source Code / Patch ZIP และตารางประวัติสไตล์ Excel
+ระบบแจ้งซ่อมรถไฟฟ้าออนไลน์แบบเรียลไทม์ รองรับมือถือและเดสก์ท็อป เชื่อมต่อฐานข้อมูลกลาง Firebase Cloud Firestore ใช้งานข้ามเครื่องได้จริงทั้งบน Vercel และ Node.js พร้อมแจ้งเตือนงานเข้าผ่าน LINE Official Account (Messaging API) & Webhook, ปุ่มสร้างทางลัดลงหน้าจอมือถือ (PWA), รูปโปรไฟล์ช่าง, ปุ่มลบคิวงานรายรายการ, ดาวน์โหลด Source Code / Patch ZIP และตารางประวัติสไตล์ Excel
 
 ## รายการไฟล์และโฟลเดอร์ทั้งหมดสำหรับอัปโหลดขึ้น GitHub
 > หมายเหตุ: สำหรับการอัปโหลดขึ้น GitHub ผ่านมือถือ **ห้ามอัปโหลดโฟลเดอร์ `node_modules/`, `dist/`, `data/`** และไฟล์ที่เตรียมให้ไม่มีไฟล์ `.html` เพิ่มเติมให้เกิดปัญหาระหว่างอัปโหลด (มีเฉพาะไฟล์ `index.html` หลักของ Vite เท่านั้น)
@@ -16,7 +16,9 @@
 - `README.md` — คู่มือและรายการตรวจสอบไฟล์ครบชุด
 - `server.ts` — Backend Express (สำหรับรันบน Node.js และดาวน์โหลด Source Code / Patch ZIP)
 - `tsconfig.json` — การตั้งค่า TypeScript
-- `vercel.json` — การตั้งค่า Route สำหรับ Vercel
+- `api/`
+  - `line-notify.ts` — Serverless Relay สำหรับส่งแจ้งเตือนผ่าน LINE Messaging API และ Webhook (รองรับทั้ง Vercel และ Express)
+- `vercel.json` — การตั้งค่า Route สำหรับ Vercel (รองรับ `/api/*` และ SPA)
 - `vite.config.ts` — การตั้งค่า Vite + Tailwind CSS + PWA Manifest & Service Worker
 - `public/`
   - `apple-touch-icon.png` (ไอคอนหน้าจอโฮม iPhone/iPad 180x180)
@@ -39,6 +41,7 @@
     - `ExcelHistoryTable.tsx`
     - `FirestoreErrorBoundary.tsx`
     - `InkRipple.tsx`
+    - `LineNotificationPanel.tsx`
     - `PWAInstallButton.tsx`
     - `RepairDetailsModal.tsx`
     - `SourceExportPanel.tsx`

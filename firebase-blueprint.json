@@ -84,6 +84,29 @@
       },
       "required": ["branchCode", "branchName", "technicianName", "technicianPhone", "updatedAt"]
     },
+    "ShopNotifications": {
+      "title": "ShopNotifications",
+      "description": "LINE Messaging API and Webhook notification settings per branch.",
+      "type": "object",
+      "properties": {
+        "branchCode": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "channel": { "type": "string", "enum": ["line_oa", "webhook"] },
+        "lineChannelAccessToken": { "type": "string", "maxLength": 500 },
+        "lineDestinationId": { "type": "string", "maxLength": 120 },
+        "webhookUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
+      },
+      "required": [
+        "branchCode",
+        "enabled",
+        "channel",
+        "lineChannelAccessToken",
+        "lineDestinationId",
+        "webhookUrl",
+        "updatedAt"
+      ]
+    },
     "ShopAuth": {
       "title": "ShopAuth",
       "description": "Technician passcode configuration per branch.",
@@ -139,6 +162,10 @@
     "/shop_auth/{branchCode}": {
       "schema": { "$ref": "#/entities/ShopAuth" },
       "description": "Branch technician passcode records keyed by branchCode."
+    },
+    "/shop_notifications/{branchCode}": {
+      "schema": { "$ref": "#/entities/ShopNotifications" },
+      "description": "LINE Messaging API and Webhook notification settings keyed by branchCode."
     },
     "/branches/{branchId}": {
       "schema": { "$ref": "#/entities/BranchLink" },

@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
+import { handleLineNotifyRequest } from './api/line-notify.ts';
 import type {
   BranchLink,
   CreateBranchPayload,
@@ -187,7 +188,15 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   const httpServer = createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+  const wss = new WebSocketServer({ noServer: true });
+  httpServer.on('upgrade', (req, socket, head) => {
+    const reqUrl = new URL(req.url || '/', 'http://localhost');
+    if (reqUrl.pathname === '/ws') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    }
+  });
 
   function broadcast(event: ServerWsEvent): void {
     const payload = JSON.stringify(event);
@@ -209,6 +218,11 @@ async function startServer() {
   // Health check for Express backend detection
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, engine: 'express' });
+  });
+
+  // LINE Messaging API & Webhook Notification Relay (shared handler with Vercel Serverless)
+  app.post('/api/line-notify', (req, res) => {
+    void handleLineNotifyRequest(req, res);
   });
 
   // Public Shop / Branch Info (for TTS technician name, phone button, and branch expiry status)
@@ -712,6 +726,7 @@ async function startServer() {
 
   const PATCH_VERSION_BASE = '1.5.2';
   const LATEST_PATCH_FILES = [
+    'api/line-notify.ts',
     'firebase-blueprint.json',
     'firestore.rules',
     'index.html',
@@ -719,6 +734,7 @@ async function startServer() {
     'README.md',
     'server.ts',
     'tsconfig.json',
+    'vercel.json',
     'vite.config.ts',
     'public/apple-touch-icon.png',
     'public/icon.svg',
@@ -729,6 +745,7 @@ async function startServer() {
     'src/main.tsx',
     'src/assets/images/tech_profile_avatar_1796963391458.jpg',
     'src/components/AdminDashboard.tsx',
+    'src/components/LineNotificationPanel.tsx',
     'src/components/PWAInstallButton.tsx',
     'src/components/SourceExportPanel.tsx',
     'src/components/TechnicianSettingsPanel.tsx',
@@ -857,7 +874,11 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        ws: { server: httpServer, path: '/vite-ws' },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

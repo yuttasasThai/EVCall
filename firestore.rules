@@ -84,6 +84,25 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
     }
 
+    function isValidShopNotifications(data, branchCode) {
+      return data.keys().hasAll([
+          'branchCode', 'enabled', 'channel',
+          'lineChannelAccessToken', 'lineDestinationId', 'webhookUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'branchCode', 'enabled', 'channel',
+          'lineChannelAccessToken', 'lineDestinationId', 'webhookUrl', 'updatedAt'
+        ])
+        && data.branchCode == branchCode
+        && isValidId(data.branchCode) && data.branchCode.size() <= 64
+        && data.enabled is bool
+        && data.channel in ['line_oa', 'webhook']
+        && data.lineChannelAccessToken is string && data.lineChannelAccessToken.size() <= 500
+        && data.lineDestinationId is string && data.lineDestinationId.size() <= 120
+        && data.webhookUrl is string && data.webhookUrl.size() <= 500
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
+    }
+
     function isValidBranch(data, branchId) {
       return data.keys().hasAll([
           'id', 'code', 'branchName', 'username', 'password',
@@ -160,6 +179,18 @@ service cloud.firestore {
         && isValidShopAuth(incoming(), branchCode)
         && incoming().branchCode == existing().branchCode
         && incoming().diff(existing()).affectedKeys().hasOnly(['passcode', 'updatedAt']);
+      allow delete: if isValidId(branchCode) && existing().branchCode == branchCode;
+    }
+
+    match /shop_notifications/{branchCode} {
+      allow get: if isValidId(branchCode) && (resource == null || existing().branchCode == branchCode);
+      allow create: if isValidId(branchCode) && isValidShopNotifications(incoming(), branchCode);
+      allow update: if isValidId(branchCode)
+        && isValidShopNotifications(incoming(), branchCode)
+        && incoming().branchCode == existing().branchCode
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'channel', 'lineChannelAccessToken', 'lineDestinationId', 'webhookUrl', 'updatedAt'
+        ]);
       allow delete: if isValidId(branchCode) && existing().branchCode == branchCode;
     }
 
