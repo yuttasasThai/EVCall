@@ -116,7 +116,7 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `ev-care-v${inventory?.version || '1.6.0'}-source.zip`;
+      link.download = `ev-care-v${inventory?.version || '1.6.1'}-source.zip`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -144,7 +144,7 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `ev-care-v${patchInventory?.version || inventory?.version || '1.6.0'}-patch.zip`;
+      link.download = `ev-care-v${patchInventory?.version || inventory?.version || '1.6.1'}-patch.zip`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -281,7 +281,7 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
           ตรวจสอบไฟล์ไอคอนทางลัด PWA และความพร้อมอัปโหลด GitHub เรียบร้อย
         </p>
         <p className="text-emerald-800">
-          แพ็กเกจ Patch รวมไฟล์ที่ปรับปรุงใหม่ทั้งหมด (ไอคอนหน้าจอโทรศัพท์ PWA 4 ขนาด, รูปโปรไฟล์ช่าง, ปุ่มลบคิวรายรายการ และกฎ Firebase) โดยตัดไฟล์ node_modules/, dist/ และ data/ ออกเรียบร้อยแล้ว
+          แพ็กเกจ Patch รวมไฟล์ที่ปรับปรุงใหม่ทั้งหมด (ระบบแจ้งเตือน LINE Messaging API / Webhook + Vercel Serverless, ไอคอนหน้าจอโทรศัพท์ PWA 4 ขนาด, รูปโปรไฟล์ช่าง, ปุ่มลบคิวรายรายการ และกฎ Firebase) โดยตัดไฟล์ node_modules/, dist/ และ data/ ออกเรียบร้อยแล้ว
         </p>
       </div>
 

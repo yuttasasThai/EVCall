@@ -32,6 +32,7 @@ import {
 } from '../utils/notifications';
 import { BranchManagerPanel } from './BranchManagerPanel';
 import { ExcelHistoryTable } from './ExcelHistoryTable';
+import { LineNotificationPanel } from './LineNotificationPanel';
 import { SourceExportPanel } from './SourceExportPanel';
 import { Status3DIcon } from './Status3DIcon';
 import { TechnicianSettingsPanel } from './TechnicianSettingsPanel';
@@ -670,7 +671,7 @@ export function AdminDashboard({
         />
       )}
 
-      {/* Tab 3: Settings (Technician Settings + Admin Source Code Download) */}
+      {/* Tab 3: Settings (Technician Settings + LINE OA Notification + Admin Source Code Download) */}
       {activeTab === 'settings' && (
         <div className="space-y-5">
           <TechnicianSettingsPanel
@@ -678,6 +679,7 @@ export function AdminDashboard({
             authHeaders={authHeaders}
             onUpdated={onShopInfoUpdated}
           />
+          <LineNotificationPanel shopInfo={shopInfo} />
           {role === 'admin' && adminToken && (
             <SourceExportPanel adminToken={adminToken} />
           )}
