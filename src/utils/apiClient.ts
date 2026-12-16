@@ -22,6 +22,7 @@ import {
   type CreateRepairPayload,
   type PublicShopInfo,
   type RepairTicket,
+  type ShopNotificationConfig,
   type StatusHistoryEntry,
   type TechnicianSettingsPayload,
   type UpdateBranchPayload,
@@ -286,6 +287,7 @@ export async function apiCreateRepair(
   const docPath = `repairs/${id}`;
   try {
     await setDoc(doc(db, 'repairs', id), newRepair);
+    void apiTriggerRepairLineNotify(safeBranchCode, id);
     return newRepair;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, docPath);
@@ -960,8 +962,115 @@ export async function apiDeleteBranch(id: string, _adminToken: string): Promise<
     try {
       await deleteDoc(doc(db, 'shop_settings', branchCode));
       await deleteDoc(doc(db, 'shop_auth', branchCode));
+      await deleteDoc(doc(db, 'shop_notifications', branchCode));
     } catch {
       // ignore cleanup errors
     }
+  }
+}
+
+export async function apiGetNotificationConfig(
+  branchCode: string,
+): Promise<ShopNotificationConfig> {
+  const code = sanitizeBranchCode(branchCode);
+  const fallback: ShopNotificationConfig = {
+    branchCode: code,
+    enabled: false,
+    channel: 'line_oa',
+    lineChannelAccessToken: '',
+    lineDestinationId: '',
+    webhookUrl: '',
+  };
+
+  if (!VALID_ID_REGEX.test(code)) {
+    return fallback;
+  }
+
+  const docPath = `shop_notifications/${code}`;
+  try {
+    const snap = await getDoc(doc(db, 'shop_notifications', code));
+    if (!snap.exists()) {
+      return fallback;
+    }
+    const data = snap.data() as Partial<ShopNotificationConfig>;
+    return {
+      branchCode: code,
+      enabled: Boolean(data.enabled),
+      channel: data.channel === 'webhook' ? 'webhook' : 'line_oa',
+      lineChannelAccessToken: String(data.lineChannelAccessToken || ''),
+      lineDestinationId: String(data.lineDestinationId || ''),
+      webhookUrl: String(data.webhookUrl || ''),
+      updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, docPath);
+  }
+}
+
+export async function apiSaveNotificationConfig(
+  config: ShopNotificationConfig,
+): Promise<ShopNotificationConfig> {
+  const code = sanitizeBranchCode(config.branchCode);
+  if (!VALID_ID_REGEX.test(code)) {
+    throw new Error('รหัสสาขาไม่ถูกต้อง');
+  }
+
+  const now = new Date().toISOString();
+  const payload: ShopNotificationConfig = {
+    branchCode: code,
+    enabled: Boolean(config.enabled),
+    channel: config.channel === 'webhook' ? 'webhook' : 'line_oa',
+    lineChannelAccessToken: config.lineChannelAccessToken.trim().slice(0, 500),
+    lineDestinationId: config.lineDestinationId.trim().slice(0, 120),
+    webhookUrl: config.webhookUrl.trim().slice(0, 500),
+    updatedAt: now,
+  };
+
+  try {
+    await setDoc(doc(db, 'shop_notifications', code), payload);
+    return payload;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `shop_notifications/${code}`);
+  }
+}
+
+export async function apiTestNotification(config: ShopNotificationConfig): Promise<void> {
+  const res = await fetch('/api/line-notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'test',
+      branchCode: sanitizeBranchCode(config.branchCode),
+      config: {
+        channel: config.channel,
+        lineChannelAccessToken: config.lineChannelAccessToken.trim(),
+        lineDestinationId: config.lineDestinationId.trim(),
+        webhookUrl: config.webhookUrl.trim(),
+      },
+    }),
+  });
+
+  const data = await safeJson<{ ok?: boolean; error?: string }>(res);
+  if (!res.ok || !data?.ok) {
+    throw new Error(
+      data?.error ||
+        'ไม่สามารถเชื่อมต่อระบบส่งแจ้งเตือน LINE ได้ (ตรวจสอบ Token / Destination ID หรือรันเซิร์ฟเวอร์ /api/line-notify)',
+    );
+  }
+}
+
+async function apiTriggerRepairLineNotify(branchCode: string, repairId: string): Promise<void> {
+  try {
+    await fetch('/api/line-notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'repair',
+        branchCode: sanitizeBranchCode(branchCode),
+        repairId,
+      }),
+    });
+  } catch {
+    // Non-blocking: customer repair submission succeeds even if LINE relay fails
   }
 }
