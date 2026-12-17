@@ -30,8 +30,10 @@ interface RepairTicketSummary {
   phone: string;
   issue: string;
   addressNote: string;
-  lat: number;
-  lng: number;
+  hasGps: boolean;
+  hasCustomPin: boolean;
+  lat: number | null;
+  lng: number | null;
 }
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -207,20 +209,33 @@ async function validateSafeWebhookUrl(rawUrl: string): Promise<URL> {
   return parsed;
 }
 
-function formatRepairThaiMessage(repair: RepairTicketSummary): string {
-  const mapUrl = `https://maps.google.com/?q=${repair.lat.toFixed(6)},${repair.lng.toFixed(6)}`;
+export function formatRepairThaiMessage(repair: RepairTicketSummary): string {
+  const cleanName = repair.customerName.trim() || 'ลูกค้า';
+  const displayCustomerName = cleanName.startsWith('คุณ') ? cleanName : `คุณ${cleanName}`;
+
   const lines = [
     `🔧 แจ้งซ่อมรถไฟฟ้าใหม่! (${repair.code})`,
-    `สาขา: ${repair.branchName}`,
-    `ชนิดรถ: ${repair.vehicleLabel}`,
-    `ลูกค้า: คุณ${repair.customerName}`,
+    `ชื่อลูกค้า: ${displayCustomerName}`,
     `เบอร์โทร: ${repair.phone}`,
+    `ชนิดรถ: ${repair.vehicleLabel}`,
     `อาการ: ${repair.issue}`,
   ];
+
   if (repair.addressNote) {
     lines.push(`จุดสังเกต: ${repair.addressNote}`);
   }
-  lines.push(`พิกัดแผนที่: ${mapUrl}`);
+
+  if ((repair.hasGps || repair.hasCustomPin) && repair.lat !== null && repair.lng !== null) {
+    const latStr = repair.lat.toFixed(6);
+    const lngStr = repair.lng.toFixed(6);
+    const mapUrl = `https://maps.google.com/?q=${latStr},${lngStr}`;
+    lines.push(`${repair.hasGps ? 'พิกัด GPS' : 'พิกัดปักหมุด'}: ${latStr}, ${lngStr}`);
+    lines.push(`แผนที่ Google Maps: ${mapUrl}`);
+  } else {
+    lines.push('พิกัด GPS: ไม่ได้ระบุพิกัด');
+  }
+
+  lines.push(`สาขา: ${repair.branchName}`);
   return lines.join('\n');
 }
 
@@ -425,8 +440,25 @@ export async function handleLineNotifyRequest(req: any, res: any): Promise<void>
       repairDoc.location && typeof repairDoc.location === 'object'
         ? (repairDoc.location as Record<string, unknown>)
         : {};
-    const lat = typeof loc.lat === 'number' && Number.isFinite(loc.lat) ? loc.lat : 16.5441;
-    const lng = typeof loc.lng === 'number' && Number.isFinite(loc.lng) ? loc.lng : 102.1;
+    const rawLat = typeof loc.lat === 'number' && Number.isFinite(loc.lat) ? loc.lat : null;
+    const rawLng = typeof loc.lng === 'number' && Number.isFinite(loc.lng) ? loc.lng : null;
+    const hasCoords =
+      rawLat !== null &&
+      rawLng !== null &&
+      rawLat >= -90 &&
+      rawLat <= 90 &&
+      rawLng >= -180 &&
+      rawLng <= 180;
+    const isGps = hasCoords && loc.source === 'gps';
+    const isDefaultBangkok =
+      hasCoords &&
+      Math.abs(rawLat - 13.7563) <= 0.0001 &&
+      Math.abs(rawLng - 100.5018) <= 0.0001;
+    const isDefaultFallback =
+      hasCoords &&
+      Math.abs(rawLat - 16.5441) <= 0.0001 &&
+      Math.abs(rawLng - 102.1) <= 0.0001;
+    const isCustomPin = hasCoords && !isGps && !isDefaultBangkok && !isDefaultFallback;
 
     const summary: RepairTicketSummary = {
       id: repairId,
@@ -438,8 +470,10 @@ export async function handleLineNotifyRequest(req: any, res: any): Promise<void>
       phone: String(repairDoc.phone || '-').slice(0, 30),
       issue: String(repairDoc.issue || 'แจ้งซ่อมรถไฟฟ้า').slice(0, 500),
       addressNote: String(loc.addressNote || '').slice(0, 240),
-      lat,
-      lng,
+      hasGps: isGps,
+      hasCustomPin: isCustomPin,
+      lat: isGps || isCustomPin ? rawLat : null,
+      lng: isGps || isCustomPin ? rawLng : null,
     };
 
     const text = formatRepairThaiMessage(summary);
