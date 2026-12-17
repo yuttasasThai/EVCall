@@ -1063,6 +1063,7 @@ async function apiTriggerRepairLineNotify(branchCode: string, repairId: string):
   try {
     await fetch('/api/line-notify', {
       method: 'POST',
+      keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         mode: 'repair',
