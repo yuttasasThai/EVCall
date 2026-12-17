@@ -137,6 +137,40 @@ export function LineNotificationPanel({ shopInfo }: LineNotificationPanelProps) 
     }
   };
 
+  const handleEnableAndSave = async () => {
+    setStatusMsg(null);
+    setEnabled(true);
+    const validationError = validateFields(true);
+    if (validationError) {
+      setStatusMsg({ type: 'err', text: validationError });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const saved = await apiSaveNotificationConfig({
+        ...buildCurrentConfig(),
+        enabled: true,
+      });
+      setEnabled(saved.enabled);
+      setChannel(saved.channel);
+      setLineChannelAccessToken(saved.lineChannelAccessToken);
+      setLineDestinationId(saved.lineDestinationId);
+      setWebhookUrl(saved.webhookUrl);
+      setStatusMsg({
+        type: 'ok',
+        text: 'เปิดใช้งานและบันทึกการตั้งค่าแจ้งเตือน LINE Messaging API เรียบร้อยแล้ว',
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'เปิดใช้งานและบันทึกการตั้งค่าไม่สำเร็จ',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleTestSend = async () => {
     setStatusMsg(null);
     const validationError = validateFields(true);
@@ -164,6 +198,11 @@ export function LineNotificationPanel({ shopInfo }: LineNotificationPanelProps) 
       setTesting(false);
     }
   };
+
+  const hasCredentials =
+    channel === 'line_oa'
+      ? Boolean(lineChannelAccessToken.trim() && lineDestinationId.trim())
+      : Boolean(webhookUrl.trim());
 
   return (
     <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 max-w-2xl space-y-4">
@@ -395,6 +434,49 @@ export function LineNotificationPanel({ shopInfo }: LineNotificationPanelProps) 
             </p>
           </div>
         )}
+
+        {!loading && hasCredentials && !enabled && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-950">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                <strong>ยังไม่ได้เปิดใช้งานการแจ้งเตือน:</strong> คุณกรอกข้อมูลเชื่อมต่อ LINE แล้ว แต่สวิตช์{' '}
+                <strong>“เปิดใช้งาน”</strong> ด้านบนยังปิดอยู่ ระบบจะยังไม่ส่งข้อความเมื่อลูกค้าแจ้งซ่อม
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={saving || testing}
+              onClick={() => void handleEnableAndSave()}
+              className="shrink-0 min-h-[38px] px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-60"
+            >
+              {saving ? 'กำลังบันทึก...' : 'เปิดใช้งานและบันทึกเลย'}
+            </button>
+          </div>
+        )}
+
+        {/* Message Preview */}
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-800">
+              ตัวอย่างข้อความที่จะส่งเข้า LINE เมื่อลูกค้าแจ้งซ่อม
+            </span>
+            <span className="text-[10px] font-medium text-slate-500">ส่งอัตโนมัติทันที</span>
+          </div>
+          <pre className="text-[11px] sm:text-xs font-sans text-slate-700 bg-white border border-slate-200/80 rounded-xl p-3 whitespace-pre-wrap leading-relaxed">
+{`🔧 แจ้งซ่อมรถไฟฟ้าใหม่! (EV-2612-001)
+ชื่อลูกค้า: คุณสมชาย
+เบอร์โทร: 081-234-5678
+ชนิดรถ: จักรยานไฟฟ้า
+อาการ: แบตหมดไว, บิดไม่ไป
+พิกัด GPS: 16.544120, 102.100350
+แผนที่ Google Maps: https://maps.google.com/?q=16.544120,102.100350
+สาขา: ${shopInfo.branchName}`}
+          </pre>
+          <p className="text-[11px] text-slate-500">
+            * หากลูกค้าไม่ได้กดดึงพิกัด GPS หรือปักหมุด ระบบจะระบุว่า “ไม่ได้ระบุพิกัด” ให้โดยอัตโนมัติ
+          </p>
+        </div>
 
         {statusMsg && (
           <div

@@ -116,7 +116,7 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `ev-care-v${inventory?.version || '1.6.1'}-source.zip`;
+      link.download = `ev-care-v${inventory?.version || '1.6.2'}-source.zip`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -144,7 +144,7 @@ export function SourceExportPanel({ adminToken }: SourceExportPanelProps) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `ev-care-v${patchInventory?.version || inventory?.version || '1.6.1'}-patch.zip`;
+      link.download = `ev-care-v${patchInventory?.version || inventory?.version || '1.6.2'}-patch.zip`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
