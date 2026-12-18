@@ -117,8 +117,35 @@ function sanitizeServiceTypesList(raw: unknown): ServiceTypeItem[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function normalizeBranchInput(branchCode?: string): string {
+  const clean = sanitizeBranchCode(branchCode);
+  return clean.toLowerCase() === 'main' ? 'main' : clean;
+}
+
+async function findBranchDoc(rawCode: string): Promise<{ id: string; data: BranchLink } | null> {
+  const clean = normalizeBranchInput(rawCode);
+  if (!clean || clean === 'main' || !VALID_ID_REGEX.test(clean)) return null;
+
+  const candidates = clean.toUpperCase() !== clean ? [clean, clean.toUpperCase()] : [clean];
+  for (const candidate of candidates) {
+    const q = query(collection(db, 'branches'), where('code', '==', candidate), limit(1));
+    try {
+      const serverSnap = await getDocsFromServer(q);
+      if (!serverSnap.empty) {
+        return { id: serverSnap.docs[0].id, data: serverSnap.docs[0].data() as BranchLink };
+      }
+    } catch {
+      const cacheSnap = await getDocs(q);
+      if (!cacheSnap.empty) {
+        return { id: cacheSnap.docs[0].id, data: cacheSnap.docs[0].data() as BranchLink };
+      }
+    }
+  }
+  return null;
+}
+
 export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo> {
-  const code = sanitizeBranchCode(branchCode);
+  const code = normalizeBranchInput(branchCode);
 
   if (!VALID_ID_REGEX.test(code)) {
     return {
@@ -127,6 +154,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       technicianName: DEFAULT_TECH_NAME,
       technicianPhone: DEFAULT_TECH_PHONE,
       technicianAvatar: '',
+      heroTitle: '',
+      heroCoverImage: '',
       isExpired: true,
       isNotFound: true,
       expiresAt: null,
@@ -143,6 +172,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianName?: string;
           technicianPhone?: string;
           technicianAvatar?: string;
+          heroTitle?: string;
+          heroCoverImage?: string;
           serviceTypes?: unknown;
         };
         return {
@@ -151,6 +182,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianName: data.technicianName || DEFAULT_TECH_NAME,
           technicianPhone: data.technicianPhone ?? DEFAULT_TECH_PHONE,
           technicianAvatar: typeof data.technicianAvatar === 'string' ? data.technicianAvatar : '',
+          heroTitle: typeof data.heroTitle === 'string' ? data.heroTitle : '',
+          heroCoverImage: typeof data.heroCoverImage === 'string' ? data.heroCoverImage : '',
           serviceTypes: sanitizeServiceTypesList(data.serviceTypes),
           isExpired: false,
           isNotFound: false,
@@ -163,6 +196,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
         technicianName: DEFAULT_TECH_NAME,
         technicianPhone: DEFAULT_TECH_PHONE,
         technicianAvatar: '',
+        heroTitle: '',
+        heroCoverImage: '',
         isExpired: false,
         isNotFound: false,
         expiresAt: null,
@@ -173,23 +208,24 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
   }
 
   try {
-    const branchSnap = await getDocs(
-      query(collection(db, 'branches'), where('code', '==', code), limit(1)),
-    );
-    if (branchSnap.empty) {
+    const foundBranch = await findBranchDoc(code);
+    if (!foundBranch) {
       return {
         branchCode: code,
         branchName: 'ไม่พบสาขา',
         technicianName: DEFAULT_TECH_NAME,
         technicianPhone: DEFAULT_TECH_PHONE,
         technicianAvatar: '',
+        heroTitle: '',
+        heroCoverImage: '',
         isExpired: true,
         isNotFound: true,
         expiresAt: null,
       };
     }
 
-    const branch = branchSnap.docs[0].data() as BranchLink;
+    const branch = foundBranch.data;
+    const resolvedCode = branch.code || code;
     const exp = Date.parse(branch.expiresAt);
     const expired = !branch.isActive || Number.isNaN(exp) || Date.now() > exp;
 
@@ -197,30 +233,37 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       technicianName?: string;
       technicianPhone?: string;
       technicianAvatar?: string;
+      heroTitle?: string;
+      heroCoverImage?: string;
       serviceTypes?: unknown;
     } | null = null;
     try {
-      const sSnap = await getDoc(doc(db, 'shop_settings', code));
+      const sSnap = await getDoc(doc(db, 'shop_settings', resolvedCode));
       if (sSnap.exists()) {
         settingsData = sSnap.data() as {
           technicianName?: string;
           technicianPhone?: string;
           technicianAvatar?: string;
+          heroTitle?: string;
+          heroCoverImage?: string;
           serviceTypes?: unknown;
         };
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `shop_settings/${code}`);
+      handleFirestoreError(err, OperationType.GET, `shop_settings/${resolvedCode}`);
     }
 
     return {
-      branchCode: branch.code,
+      branchCode: resolvedCode,
       branchName: branch.branchName,
       technicianName:
         settingsData?.technicianName || branch.technicianName || 'ช่างประจำสาขา',
       technicianPhone: settingsData?.technicianPhone ?? branch.technicianPhone ?? '',
       technicianAvatar:
         typeof settingsData?.technicianAvatar === 'string' ? settingsData.technicianAvatar : '',
+      heroTitle: typeof settingsData?.heroTitle === 'string' ? settingsData.heroTitle : '',
+      heroCoverImage:
+        typeof settingsData?.heroCoverImage === 'string' ? settingsData.heroCoverImage : '',
       serviceTypes: sanitizeServiceTypesList(settingsData?.serviceTypes),
       isExpired: expired,
       isNotFound: false,
@@ -254,7 +297,7 @@ export async function apiCreateRepair(
     throw new Error('ลิงก์สาขานี้หมดอายุหรือไม่พร้อมใช้งาน');
   }
 
-  let nextSeq = 1;
+  let nextSeq = Math.floor((Date.now() / 1000) % 900) + 100;
   try {
     const latestSnap = await getDocs(
       query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(1)),
@@ -265,9 +308,11 @@ export async function apiCreateRepair(
       if (match) {
         nextSeq = Number.parseInt(match[1], 10) + 1;
       }
+    } else {
+      nextSeq = 1;
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'repairs');
+  } catch {
+    // Non-fatal fallback sequence so customer repair submission never aborts
   }
 
   const now = new Date().toISOString();
@@ -289,13 +334,10 @@ export async function apiCreateRepair(
   const safeVehicleType = VALID_ID_REGEX.test(String(payload.vehicleType || ''))
     ? String(payload.vehicleType).trim().slice(0, 64)
     : 'eother';
-  const safeVehicleLabel = (
-    payload.vehicleLabel ||
+  const safeVehicleLabel =
+    String(payload.vehicleLabel || '').trim().slice(0, 60) ||
     VEHICLE_LABELS[safeVehicleType] ||
-    'งานบริการ'
-  )
-    .trim()
-    .slice(0, 60);
+    'งานบริการ';
 
   const newRepair: RepairTicket = {
     id,
@@ -596,30 +638,67 @@ export async function migrateLegacyLocalRepairs(): Promise<number> {
   return recovered;
 }
 
-export async function apiSyncAndFetchRepairs(): Promise<{
+export async function apiSyncAndFetchRepairs(branchCode = 'main'): Promise<{
   repairs: RepairTicket[];
   recoveredCount: number;
 }> {
   const recoveredCount = await migrateLegacyLocalRepairs();
-  const q = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(150));
+  const cleanCode = normalizeBranchInput(branchCode);
+  const globalQuery = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(150));
+
+  const merged = new Map<string, RepairTicket>();
 
   try {
-    const snap = await getDocsFromServer(q);
-    return {
-      repairs: snap.docs.map((d) => d.data() as RepairTicket),
-      recoveredCount,
-    };
+    const snap = await getDocsFromServer(globalQuery);
+    for (const d of snap.docs) {
+      const item = d.data() as RepairTicket;
+      merged.set(item.id, item);
+    }
   } catch {
     try {
-      const snap = await getDocs(q);
-      return {
-        repairs: snap.docs.map((d) => d.data() as RepairTicket),
-        recoveredCount,
-      };
+      const snap = await getDocs(globalQuery);
+      for (const d of snap.docs) {
+        const item = d.data() as RepairTicket;
+        merged.set(item.id, item);
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'repairs');
     }
   }
+
+  if (cleanCode !== 'main' && VALID_ID_REGEX.test(cleanCode)) {
+    const branchCandidates =
+      cleanCode.toUpperCase() !== cleanCode ? [cleanCode, cleanCode.toUpperCase()] : [cleanCode];
+    for (const bCode of branchCandidates) {
+      const branchQuery = query(
+        collection(db, 'repairs'),
+        where('branchCode', '==', bCode),
+        limit(150),
+      );
+      try {
+        const bSnap = await getDocsFromServer(branchQuery);
+        for (const d of bSnap.docs) {
+          const item = d.data() as RepairTicket;
+          merged.set(item.id, item);
+        }
+      } catch {
+        try {
+          const bSnap = await getDocs(branchQuery);
+          for (const d of bSnap.docs) {
+            const item = d.data() as RepairTicket;
+            merged.set(item.id, item);
+          }
+        } catch {
+          // Global list already loaded; ignore secondary branch query fallback error
+        }
+      }
+    }
+  }
+
+  const repairs = Array.from(merged.values()).sort((a, b) =>
+    String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
+  );
+  return { repairs, recoveredCount };
 }
 
 export async function apiAdminLogin(passcode: string): Promise<string> {
@@ -652,7 +731,7 @@ export async function apiTechnicianLogin(params: {
   username?: string;
   passcode: string;
 }): Promise<{ token: string; shop: PublicShopInfo }> {
-  const code = sanitizeBranchCode(params.branchCode);
+  const code = normalizeBranchInput(params.branchCode);
   const enteredPass = params.passcode.trim();
 
   if (!VALID_ID_REGEX.test(code)) {
@@ -680,11 +759,9 @@ export async function apiTechnicianLogin(params: {
 
   let branch: BranchLink | null = null;
   try {
-    const snap = await getDocs(
-      query(collection(db, 'branches'), where('code', '==', code), limit(1)),
-    );
-    if (!snap.empty) {
-      branch = snap.docs[0].data() as BranchLink;
+    const found = await findBranchDoc(code);
+    if (found) {
+      branch = found.data;
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'branches');
@@ -697,39 +774,41 @@ export async function apiTechnicianLogin(params: {
     throw new Error('ลิงก์สาขานี้หมดอายุแล้ว กรุณาติดต่อ Admin');
   }
 
+  const resolvedCode = branch.code || code;
   let expectedPass = branch.password;
   try {
-    const authSnap = await getDoc(doc(db, 'shop_auth', code));
+    const authSnap = await getDoc(doc(db, 'shop_auth', resolvedCode));
     if (authSnap.exists()) {
       expectedPass = String(authSnap.data()?.passcode || branch.password);
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, `shop_auth/${code}`);
+    handleFirestoreError(error, OperationType.GET, `shop_auth/${resolvedCode}`);
   }
 
   if (
     !params.username ||
-    params.username.trim() !== branch.username ||
+    params.username.trim() !== branch.username.trim() ||
     enteredPass !== expectedPass
   ) {
     throw new Error('ชื่อผู้ใช้หรือรหัสผ่านสาขาไม่ถูกต้อง');
   }
 
-  const shop = await apiGetShopInfo(code);
-  return { token: `fb_tech_${code}_${Date.now()}`, shop };
+  const shop = await apiGetShopInfo(resolvedCode);
+  return { token: `fb_tech_${resolvedCode}_${Date.now()}`, shop };
 }
 
 export async function apiUpdateTechSettings(
   payload: TechnicianSettingsPayload,
   _authHeaders: Record<string, string>,
 ): Promise<PublicShopInfo> {
-  const code = sanitizeBranchCode(payload.branchCode);
+  const code = normalizeBranchInput(payload.branchCode);
   if (!VALID_ID_REGEX.test(code)) {
     throw new Error('รหัสสาขาไม่ถูกต้อง');
   }
 
   const now = new Date().toISOString();
   const currentShop = await apiGetShopInfo(code);
+  const resolvedCode = currentShop.isNotFound ? code : currentShop.branchCode;
 
   const safeTechName =
     (typeof payload.technicianName === 'string'
@@ -745,15 +824,12 @@ export async function apiUpdateTechSettings(
   let branchDocId: string | null = null;
   let branchName = currentShop.branchName && !currentShop.isNotFound ? currentShop.branchName : 'สาขาหลัก';
 
-  if (code !== 'main') {
+  if (resolvedCode !== 'main') {
     try {
-      const snap = await getDocs(
-        query(collection(db, 'branches'), where('code', '==', code), limit(1)),
-      );
-      if (!snap.empty) {
-        const b = snap.docs[0].data() as BranchLink;
-        branchDocId = snap.docs[0].id;
-        branchName = (b.branchName || code).slice(0, 100);
+      const found = await findBranchDoc(resolvedCode);
+      if (found) {
+        branchDocId = found.id;
+        branchName = (found.data.branchName || resolvedCode).slice(0, 100);
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, 'branches');
@@ -761,7 +837,7 @@ export async function apiUpdateTechSettings(
   }
 
   const settingsDoc: Record<string, unknown> = {
-    branchCode: code,
+    branchCode: resolvedCode,
     branchName,
     technicianName: safeTechName,
     technicianPhone: safeTechPhone,
@@ -772,6 +848,18 @@ export async function apiUpdateTechSettings(
     settingsDoc.technicianAvatar = payload.technicianAvatar.trim().slice(0, 45000);
   } else if (currentShop.technicianAvatar) {
     settingsDoc.technicianAvatar = currentShop.technicianAvatar.trim().slice(0, 45000);
+  }
+
+  if (typeof payload.heroTitle === 'string') {
+    settingsDoc.heroTitle = payload.heroTitle.trim().slice(0, 120);
+  } else if (currentShop.heroTitle) {
+    settingsDoc.heroTitle = currentShop.heroTitle.trim().slice(0, 120);
+  }
+
+  if (typeof payload.heroCoverImage === 'string') {
+    settingsDoc.heroCoverImage = payload.heroCoverImage.trim().slice(0, 180000);
+  } else if (currentShop.heroCoverImage) {
+    settingsDoc.heroCoverImage = currentShop.heroCoverImage.trim().slice(0, 180000);
   }
 
   if (payload.serviceTypes !== undefined) {
@@ -785,21 +873,21 @@ export async function apiUpdateTechSettings(
   }
 
   try {
-    await setDoc(doc(db, 'shop_settings', code), settingsDoc, { merge: true });
+    await setDoc(doc(db, 'shop_settings', resolvedCode), settingsDoc, { merge: true });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `shop_settings/${code}`);
+    handleFirestoreError(error, OperationType.WRITE, `shop_settings/${resolvedCode}`);
   }
 
   const nextPass = payload.newPasscode?.trim().slice(0, 40);
   if (nextPass && nextPass.length >= 4) {
     try {
-      await setDoc(doc(db, 'shop_auth', code), {
-        branchCode: code,
+      await setDoc(doc(db, 'shop_auth', resolvedCode), {
+        branchCode: resolvedCode,
         passcode: nextPass,
         updatedAt: now,
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `shop_auth/${code}`);
+      handleFirestoreError(error, OperationType.WRITE, `shop_auth/${resolvedCode}`);
     }
   }
 
@@ -819,7 +907,7 @@ export async function apiUpdateTechSettings(
     }
   }
 
-  return apiGetShopInfo(code);
+  return apiGetShopInfo(resolvedCode);
 }
 
 export async function apiListBranches(_adminToken: string): Promise<BranchLink[]> {
