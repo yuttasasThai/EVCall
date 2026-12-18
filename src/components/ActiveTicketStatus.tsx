@@ -9,10 +9,11 @@ import {
   User,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { VEHICLE_OPTIONS } from '../constants/vehicles';
+import { resolveServiceOption } from '../constants/vehicles';
 import { REPAIR_STATUS_STEPS, type PublicShopInfo, type RepairTicket } from '../types/repair';
 import { formatThaiDateTime } from '../utils/notifications';
 import { RippleButton } from './InkRipple';
+import { ServiceIconThumb } from './ServiceIcon';
 import { Status3DIcon } from './Status3DIcon';
 
 interface ActiveTicketStatusProps {
@@ -96,7 +97,11 @@ export function ActiveTicketStatus({
     REPAIR_STATUS_STEPS.findIndex((s) => s.id === ticket.status),
   );
   const currentStepMeta = REPAIR_STATUS_STEPS[currentStepIndex];
-  const vehicleMeta = VEHICLE_OPTIONS.find((v) => v.id === ticket.vehicleType);
+  const vehicleMeta = resolveServiceOption(
+    ticket.vehicleType,
+    shopInfo.serviceTypes,
+    ticket.vehicleLabel,
+  );
   const cleanTechPhone = shopInfo.technicianPhone.replace(/[^\d+]/g, '');
 
   const scopedRepairs = branchRepairs && branchRepairs.length > 0 ? branchRepairs : [ticket];
@@ -165,14 +170,12 @@ export function ActiveTicketStatus({
               ติดตามสถานะการซ่อมรถไฟฟ้า
             </h1>
           </div>
-          {vehicleMeta && (
-            <img
-              src={vehicleMeta.imageUrl}
-              alt={ticket.vehicleLabel}
-              referrerPolicy="no-referrer"
-              className="w-14 h-14 rounded-2xl object-contain bg-slate-50 border border-slate-200 p-1 shrink-0"
-            />
-          )}
+          <ServiceIconThumb
+            iconKey={vehicleMeta.iconKey}
+            imageUrl={vehicleMeta.imageUrl}
+            label={ticket.vehicleLabel}
+            size="lg"
+          />
         </div>
 
         {/* Hero 3D Circular Status Icon */}

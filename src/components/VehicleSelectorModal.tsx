@@ -1,22 +1,25 @@
-import { Bike, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { VEHICLE_OPTIONS, type VehicleOption } from '../constants/vehicles';
 import { RippleButton, RippleLayer, useInkRipple } from './InkRipple';
+import { ServiceIconOrb } from './ServiceIcon';
 
 interface VehicleSelectorModalProps {
+  serviceTypes: VehicleOption[];
   onSelect: (vehicle: VehicleOption) => void;
   onClose: () => void;
 }
 
-function VehicleOrbButton({
+function ServiceOrbButton({
   vehicle,
+  compact,
   onSelect,
 }: {
   vehicle: VehicleOption;
+  compact: boolean;
   onSelect: (vehicle: VehicleOption) => void;
 }) {
-  const [failed, setFailed] = useState(false);
   const { ripples, isPressed, triggerRipple, releaseRipple } = useInkRipple();
 
   return (
@@ -29,41 +32,51 @@ function VehicleOrbButton({
       onPointerCancel={releaseRipple}
       onClick={() => onSelect(vehicle)}
       aria-label={`เลือก ${vehicle.label}`}
-      className="group min-w-0 w-full flex flex-col items-center gap-2.5 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-2xl"
+      className="group min-w-0 w-full flex flex-col items-center gap-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 rounded-2xl relative"
     >
-      {/* Modern 3D Circular Orb with centered vehicle illustration */}
-      <div className="vehicle-orb-3d relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden flex items-center justify-center">
-        {/* Specular glossy highlight */}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 w-14 sm:w-16 h-3.5 rounded-full bg-white/80 blur-[1px] z-10"
+      <div className="relative flex items-center justify-center rounded-full overflow-hidden">
+        <ServiceIconOrb
+          iconKey={vehicle.iconKey}
+          imageUrl={vehicle.imageUrl}
+          label={vehicle.label}
+          size={compact ? 'md' : 'lg'}
         />
-
-        {failed ? (
-          <div className="relative z-10 flex items-center justify-center text-slate-400">
-            <Bike className="w-11 h-11" />
-          </div>
-        ) : (
-          <img
-            src={vehicle.imageUrl}
-            alt={vehicle.label}
-            referrerPolicy="no-referrer"
-            onError={() => setFailed(true)}
-            className="relative z-10 w-[74%] h-[74%] object-contain select-none transition-transform duration-150 group-hover:scale-105 drop-shadow-[0_6px_10px_rgba(15,23,42,0.16)]"
-          />
-        )}
-
         <RippleLayer ripples={ripples} tone="brand" />
       </div>
 
-      <span className="w-full text-sm sm:text-base font-semibold text-slate-800 group-hover:text-sky-700 text-center leading-snug transition-colors">
-        {vehicle.shortLabel}
+      <span className="w-full text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-sky-700 text-center leading-snug transition-colors line-clamp-2 px-1">
+        {vehicle.shortLabel || vehicle.label}
       </span>
     </button>
   );
 }
 
-export function VehicleSelectorModal({ onSelect, onClose }: VehicleSelectorModalProps) {
+export function VehicleSelectorModal({
+  serviceTypes,
+  onSelect,
+  onClose,
+}: VehicleSelectorModalProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const items = serviceTypes.length > 0 ? serviceTypes : VEHICLE_OPTIONS;
+
+  const isOnlyBuiltInEv = useMemo(() => {
+    const builtInIds = new Set(VEHICLE_OPTIONS.map((v) => v.id));
+    return items.every((item) => builtInIds.has(item.id));
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (i) =>
+        i.label.toLowerCase().includes(q) ||
+        i.shortLabel.toLowerCase().includes(q),
+    );
+  }, [items, searchQuery]);
+
+  const isExpanded = items.length > 4;
+  const compact = items.length > 6;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-sm p-0 sm:p-4"
@@ -79,20 +92,24 @@ export function VehicleSelectorModal({ onSelect, onClose }: VehicleSelectorModal
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 16, scale: 0.98 }}
         transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200"
+        className={`w-full ${
+          isExpanded ? 'sm:max-w-2xl' : 'sm:max-w-lg'
+        } max-h-[90dvh] flex flex-col bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden`}
       >
-        <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-2.5" />
+        <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-2.5 shrink-0" />
 
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 pb-3 border-b border-slate-100">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 pb-3 border-b border-slate-100 shrink-0">
           <div className="min-w-0">
             <h2
               id="vehicle-modal-title"
               className="text-base sm:text-lg font-semibold text-slate-900 truncate"
             >
-              เลือกชนิดรถไฟฟ้าที่ต้องการซ่อม
+              {isOnlyBuiltInEv
+                ? 'เลือกชนิดรถไฟฟ้าที่ต้องการซ่อม'
+                : 'เลือกชนิดงานที่ต้องการแจ้งซ่อม / บริการ'}
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
-              แตะที่วงกลมรูปรถเพื่อกรอกอาการและปักหมุด
+              แตะที่ไอคอนวงกลมเพื่อกรอกอาการและปักหมุด ({items.length} ประเภท)
             </p>
           </div>
           <RippleButton
@@ -104,13 +121,44 @@ export function VehicleSelectorModal({ onSelect, onClose }: VehicleSelectorModal
           </RippleButton>
         </div>
 
-        {/* 2x2 Grid of 3D Circular Vehicle Orbs sized comfortably for mobile & desktop */}
-        <div className="px-5 py-5 sm:p-7">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-5 sm:gap-6 w-full max-w-sm sm:max-w-md mx-auto">
-            {VEHICLE_OPTIONS.map((vehicle) => (
-              <VehicleOrbButton key={vehicle.id} vehicle={vehicle} onSelect={onSelect} />
-            ))}
+        {items.length > 8 && (
+          <div className="px-4 sm:px-6 pt-3 pb-1 shrink-0">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ค้นหาชนิดงาน เช่น ไฟฟ้า, โซล่าเซลล์, รถยนต์..."
+                className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
           </div>
+        )}
+
+        <div className="px-4 py-5 sm:p-6 overflow-y-auto">
+          {filteredItems.length === 0 ? (
+            <div className="py-10 text-center text-xs sm:text-sm text-slate-500">
+              ไม่พบชนิดงานที่ค้นหา
+            </div>
+          ) : (
+            <div
+              className={`grid ${
+                isExpanded
+                  ? 'grid-cols-3 sm:grid-cols-4 gap-x-3 gap-y-4 sm:gap-5'
+                  : 'grid-cols-2 gap-x-4 gap-y-5 sm:gap-6 max-w-sm sm:max-w-md mx-auto'
+              } w-full`}
+            >
+              {filteredItems.map((vehicle) => (
+                <ServiceOrbButton
+                  key={vehicle.id}
+                  vehicle={vehicle}
+                  compact={compact}
+                  onSelect={onSelect}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </motion.div>
     </div>

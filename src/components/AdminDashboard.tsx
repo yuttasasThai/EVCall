@@ -4,19 +4,26 @@ import {
   BellRing,
   CheckCircle2,
   ExternalLink,
+  FileArchive,
+  FileSpreadsheet,
+  LayoutGrid,
+  Link2,
   Loader2,
   LogOut,
   MapPin,
   Phone,
   RefreshCw,
   Save,
+  Settings,
   Trash2,
+  UserCog,
   Volume2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
 import defaultTechAvatar from '../assets/images/tech_profile_avatar_1796963391458.jpg';
-import { VEHICLE_OPTIONS } from '../constants/vehicles';
+import { getActiveCustomerServiceTypes, resolveServiceOption } from '../constants/vehicles';
 import {
   REPAIR_STATUS_STEPS,
   type PublicShopInfo,
@@ -33,6 +40,8 @@ import {
 import { BranchManagerPanel } from './BranchManagerPanel';
 import { ExcelHistoryTable } from './ExcelHistoryTable';
 import { LineNotificationPanel } from './LineNotificationPanel';
+import { ServiceIconThumb } from './ServiceIcon';
+import { ServiceTypesManagerPanel } from './ServiceTypesManagerPanel';
 import { SourceExportPanel } from './SourceExportPanel';
 import { Status3DIcon } from './Status3DIcon';
 import { TechnicianSettingsPanel } from './TechnicianSettingsPanel';
@@ -79,6 +88,7 @@ export function AdminDashboard({
   onLogout,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<'jobs' | 'excel' | 'settings' | 'branches' | 'source'>('jobs');
+  const [settingsSection, setSettingsSection] = useState<'all' | 'services' | 'profile' | 'line' | 'source'>('all');
   const [chromePerm, setChromePerm] = useState<NotificationPermission | 'unsupported'>(() =>
     getChromeNotificationState(),
   );
@@ -442,64 +452,69 @@ export function AdminDashboard({
         </div>
       )}
 
-      {/* Segmented Section Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-200/70 rounded-xl w-fit max-w-full">
+      {/* Segmented Section Tabs with Clean Aligned Icons */}
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 p-1.5 bg-slate-200/70 rounded-2xl w-full sm:w-fit max-w-full">
         <button
           type="button"
           onClick={() => setActiveTab('jobs')}
-          className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`px-3 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
             activeTab === 'jobs'
               ? 'bg-white text-slate-900 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          อัปเดตงาน 3 มิติ ({scopedRepairs.length})
+          <Wrench className="w-4 h-4 text-sky-600 shrink-0" />
+          <span className="truncate">อัปเดตงาน 3 มิติ ({scopedRepairs.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('excel')}
-          className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`px-3 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
             activeTab === 'excel'
               ? 'bg-white text-[#15803D] shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          ตารางลูกค้า (Excel)
+          <FileSpreadsheet className="w-4 h-4 text-[#15803D] shrink-0" />
+          <span className="truncate">ตารางลูกค้า (Excel)</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('settings')}
-          className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`px-3 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
             activeTab === 'settings'
               ? 'bg-white text-sky-700 shadow-sm'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          {role === 'admin' ? 'ตั้งค่า Admin & ช่าง' : 'ตั้งค่าช่าง'}
+          <Settings className="w-4 h-4 text-sky-600 shrink-0" />
+          <span className="truncate">{role === 'admin' ? 'ตั้งค่า Admin & ช่าง' : 'ตั้งค่าช่าง'}</span>
         </button>
         {role === 'admin' && adminToken && (
           <>
             <button
               type="button"
               onClick={() => setActiveTab('branches')}
-              className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+              className={`px-3 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'branches'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              สร้างลิงก์สาขา (Admin)
+              <Link2 className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span className="truncate">สร้างลิงก์สาขา</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('source')}
-              className={`px-3.5 py-2 min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+              className={`col-span-2 sm:col-span-1 px-3 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 activeTab === 'source'
                   ? 'bg-white text-sky-700 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              โหลด Source Code
+              <FileArchive className="w-4 h-4 text-slate-600 shrink-0" />
+              <span className="truncate">โหลด Source Code</span>
             </button>
           </>
         )}
@@ -521,7 +536,11 @@ export function AdminDashboard({
             </div>
           ) : (
             scopedRepairs.map((ticket) => {
-              const vehicleMeta = VEHICLE_OPTIONS.find((v) => v.id === ticket.vehicleType);
+              const vehicleMeta = resolveServiceOption(
+                ticket.vehicleType,
+                shopInfo.serviceTypes,
+                ticket.vehicleLabel,
+              );
               const currentStepIdx = REPAIR_STATUS_STEPS.findIndex((s) => s.id === ticket.status);
               const noteVal = noteDrafts[ticket.id] ?? ticket.technicianNote;
               const costVal = costDrafts[ticket.id] ?? ticket.estimatedCost;
@@ -533,14 +552,12 @@ export function AdminDashboard({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      {vehicleMeta && (
-                        <img
-                          src={vehicleMeta.imageUrl}
-                          alt={ticket.vehicleLabel}
-                          referrerPolicy="no-referrer"
-                          className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-slate-50 border border-slate-200 p-1 shrink-0"
-                        />
-                      )}
+                      <ServiceIconThumb
+                        iconKey={vehicleMeta.iconKey}
+                        imageUrl={vehicleMeta.imageUrl}
+                        label={ticket.vehicleLabel}
+                        size="md"
+                      />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                           <span className="font-mono-tabular font-semibold text-slate-800">
@@ -671,18 +688,166 @@ export function AdminDashboard({
         />
       )}
 
-      {/* Tab 3: Settings (Technician Settings + LINE OA Notification + Admin Source Code Download) */}
+      {/* Tab 3: Organized Settings Hub (Menu Grid + Focused Sections) */}
       {activeTab === 'settings' && (
         <div className="space-y-5">
-          <TechnicianSettingsPanel
-            shopInfo={shopInfo}
-            authHeaders={authHeaders}
-            onUpdated={onShopInfoUpdated}
-          />
-          <LineNotificationPanel shopInfo={shopInfo} />
-          {role === 'admin' && adminToken && (
-            <SourceExportPanel adminToken={adminToken} />
-          )}
+          {/* Cleanly Aligned Settings Icon Menu */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                  เมนูการตั้งค่าระบบ
+                </h2>
+                <p className="text-xs text-slate-500">
+                  เลือกหมวดหมู่การตั้งค่าที่ต้องการจัดการ
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsSection('all')}
+                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold border transition-colors ${
+                  settingsSection === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                แสดงทั้งหมด
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSettingsSection('services')}
+                className={`rounded-2xl border p-3 text-left transition-all flex items-center gap-3 ${
+                  settingsSection === 'services'
+                    ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/20 shadow-xs'
+                    : 'border-slate-200 bg-slate-50/50 hover:bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                  <LayoutGrid className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    ชนิดงาน &amp; ไอคอน
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                    เปิดอยู่ {getActiveCustomerServiceTypes(shopInfo.serviceTypes).length} ประเภท
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSettingsSection('profile')}
+                className={`rounded-2xl border p-3 text-left transition-all flex items-center gap-3 ${
+                  settingsSection === 'profile'
+                    ? 'border-sky-500 bg-sky-50/70 ring-2 ring-sky-500/20 shadow-xs'
+                    : 'border-slate-200 bg-slate-50/50 hover:bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="w-11 h-11 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+                  <UserCog className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    ข้อมูลช่าง &amp; โปรไฟล์
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    รูปโปรไฟล์, ชื่อ, รหัสผ่าน
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSettingsSection('line')}
+                className={`rounded-2xl border p-3 text-left transition-all flex items-center gap-3 ${
+                  settingsSection === 'line'
+                    ? 'border-[#06C755] bg-emerald-50/70 ring-2 ring-[#06C755]/20 shadow-xs'
+                    : 'border-slate-200 bg-slate-50/50 hover:bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="w-11 h-11 rounded-xl bg-emerald-100 text-[#06C755] flex items-center justify-center shrink-0">
+                  <BellRing className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                    แจ้งเตือน LINE
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    LINE OA &amp; Webhook
+                  </p>
+                </div>
+              </button>
+
+              {role === 'admin' && adminToken ? (
+                <button
+                  type="button"
+                  onClick={() => setSettingsSection('source')}
+                  className={`rounded-2xl border p-3 text-left transition-all flex items-center gap-3 ${
+                    settingsSection === 'source'
+                      ? 'border-slate-800 bg-slate-100 ring-2 ring-slate-400/30 shadow-xs'
+                      : 'border-slate-200 bg-slate-50/50 hover:bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="w-11 h-11 rounded-xl bg-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                    <FileArchive className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      Source &amp; Patch
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      โหลดไฟล์อัปเดต GitHub
+                    </p>
+                  </div>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('jobs')}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/50 hover:bg-white hover:border-slate-300 p-3 text-left transition-all flex items-center gap-3"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                    <Wrench className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                      กลับหน้าคิวงาน
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      งานค้าง {activeJobs.length} รายการ
+                    </p>
+                  </div>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-5 max-w-4xl">
+            {(settingsSection === 'all' || settingsSection === 'services') && (
+              <ServiceTypesManagerPanel
+                shopInfo={shopInfo}
+                authHeaders={authHeaders}
+                onUpdated={onShopInfoUpdated}
+              />
+            )}
+            {(settingsSection === 'all' || settingsSection === 'profile') && (
+              <TechnicianSettingsPanel
+                shopInfo={shopInfo}
+                authHeaders={authHeaders}
+                onUpdated={onShopInfoUpdated}
+              />
+            )}
+            {(settingsSection === 'all' || settingsSection === 'line') && (
+              <LineNotificationPanel shopInfo={shopInfo} />
+            )}
+            {(settingsSection === 'all' || settingsSection === 'source') &&
+              role === 'admin' &&
+              adminToken && <SourceExportPanel adminToken={adminToken} />}
+          </div>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import { Camera, KeyRound, Loader2, Phone, RotateCcw, Save, User, Volume2 } from 'lucide-react';
+import { Camera, KeyRound, Loader2, Phone, RotateCcw, Save, User, UserCog, Volume2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import defaultTechAvatar from '../assets/images/tech_profile_avatar_1796963391458.jpg';
 import type { PublicShopInfo } from '../types/repair';
@@ -142,14 +142,19 @@ export function TechnicianSettingsPanel({
   };
 
   return (
-    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 max-w-2xl">
-      <div className="pb-4 border-b border-slate-100">
-        <h2 className="text-base sm:text-lg font-bold text-slate-900">
-          ตั้งค่าข้อมูลช่างและรหัสเข้าใช้งาน ({shopInfo.branchName})
-        </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          รูปโปรไฟล์จะแสดงที่มุมขวาบนของโหมดช่าง ส่วนชื่อและเบอร์โทรจะแสดงในหน้าติดตามสถานะของลูกค้า
-        </p>
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6 w-full">
+      <div className="flex items-start gap-3 pb-4 border-b border-slate-100">
+        <div className="w-11 h-11 rounded-2xl bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center shrink-0">
+          <UserCog className="w-5 h-5" />
+        </div>
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900">
+            ตั้งค่าข้อมูลช่างและรหัสเข้าใช้งาน ({shopInfo.branchName})
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            รูปโปรไฟล์จะแสดงที่มุมขวาบนของโหมดช่าง ส่วนชื่อและเบอร์โทรจะแสดงในหน้าติดตามสถานะของลูกค้า
+          </p>
+        </div>
       </div>
 
       <form onSubmit={handleSubmit} className="pt-4 space-y-4">

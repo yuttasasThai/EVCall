@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { QUICK_ISSUES, type VehicleOption } from '../constants/vehicles';
 import type { CreateRepairPayload } from '../types/repair';
 import { RippleButton, RippleLayer, useInkRipple } from './InkRipple';
+import { ServiceIconThumb } from './ServiceIcon';
 
 interface RepairDetailsModalProps {
   vehicle: VehicleOption;
@@ -162,11 +163,11 @@ export function RepairDetailsModal({
             >
               <ArrowLeft className="w-5 h-5" />
             </RippleButton>
-            <img
-              src={vehicle.imageUrl}
-              alt={vehicle.label}
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 rounded-xl object-contain bg-slate-50 border border-slate-200 p-0.5 shrink-0"
+            <ServiceIconThumb
+              iconKey={vehicle.iconKey}
+              imageUrl={vehicle.imageUrl}
+              label={vehicle.label}
+              size="sm"
             />
             <div className="min-w-0">
               <h2 id="repair-form-title" className="text-sm sm:text-base font-semibold text-slate-900 truncate">
