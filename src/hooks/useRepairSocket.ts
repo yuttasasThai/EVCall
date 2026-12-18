@@ -6,6 +6,7 @@ import type {
   CreateRepairPayload,
   PublicShopInfo,
   RepairTicket,
+  ServiceTypeItem,
   UpdateRepairPayload,
 } from '../types/repair';
 import {
@@ -155,6 +156,7 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
               technicianName?: string;
               technicianPhone?: string;
               technicianAvatar?: string;
+              serviceTypes?: ServiceTypeItem[];
             };
             setShopInfo((prev) => ({
               ...prev,
@@ -165,6 +167,10 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
                 typeof data.technicianAvatar === 'string'
                   ? data.technicianAvatar
                   : prev.technicianAvatar,
+              serviceTypes:
+                Array.isArray(data.serviceTypes) && data.serviceTypes.length > 0
+                  ? data.serviceTypes
+                  : prev.serviceTypes,
             }));
           }
         },
