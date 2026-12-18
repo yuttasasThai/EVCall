@@ -66,6 +66,8 @@ export interface PublicShopInfo {
   technicianName: string;
   technicianPhone: string;
   technicianAvatar?: string;
+  heroTitle?: string;
+  heroCoverImage?: string;
   serviceTypes?: ServiceTypeItem[];
   isExpired: boolean;
   isNotFound: boolean;
@@ -77,6 +79,8 @@ export interface TechnicianSettingsPayload {
   technicianName?: string;
   technicianPhone?: string;
   technicianAvatar?: string;
+  heroTitle?: string;
+  heroCoverImage?: string;
   serviceTypes?: ServiceTypeItem[];
   newPasscode?: string;
   currentPasscode?: string;
