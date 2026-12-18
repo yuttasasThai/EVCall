@@ -80,6 +80,8 @@
         "technicianName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "technicianPhone": { "type": "string", "maxLength": 30 },
         "technicianAvatar": { "type": "string", "maxLength": 45000 },
+        "heroTitle": { "type": "string", "maxLength": 120 },
+        "heroCoverImage": { "type": "string", "maxLength": 180000 },
         "serviceTypes": { "type": "array" },
         "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
       },

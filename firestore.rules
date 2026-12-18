@@ -65,13 +65,15 @@ service cloud.firestore {
 
     function isValidShopSettings(data, branchCode) {
       return data.keys().hasAll(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'updatedAt'])
-        && data.keys().hasOnly(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'technicianAvatar', 'serviceTypes', 'updatedAt'])
+        && data.keys().hasOnly(['branchCode', 'branchName', 'technicianName', 'technicianPhone', 'technicianAvatar', 'heroTitle', 'heroCoverImage', 'serviceTypes', 'updatedAt'])
         && data.branchCode == branchCode
         && isValidId(data.branchCode) && data.branchCode.size() <= 64
         && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 100
         && data.technicianName is string && data.technicianName.size() >= 1 && data.technicianName.size() <= 60
         && data.technicianPhone is string && data.technicianPhone.size() <= 30
         && (!('technicianAvatar' in data) || (data.technicianAvatar is string && data.technicianAvatar.size() <= 45000))
+        && (!('heroTitle' in data) || (data.heroTitle is string && data.heroTitle.size() <= 120))
+        && (!('heroCoverImage' in data) || (data.heroCoverImage is string && data.heroCoverImage.size() <= 180000))
         && (!('serviceTypes' in data) || (data.serviceTypes is list && data.serviceTypes.size() >= 1 && data.serviceTypes.size() <= 40 && data.serviceTypes[0] is map))
         && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
     }
@@ -168,7 +170,7 @@ service cloud.firestore {
         && isValidShopSettings(incoming(), branchCode)
         && incoming().branchCode == existing().branchCode
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'branchName', 'technicianName', 'technicianPhone', 'technicianAvatar', 'serviceTypes', 'updatedAt'
+          'branchName', 'technicianName', 'technicianPhone', 'technicianAvatar', 'heroTitle', 'heroCoverImage', 'serviceTypes', 'updatedAt'
         ]);
       allow delete: if isValidId(branchCode) && existing().branchCode == branchCode;
     }
