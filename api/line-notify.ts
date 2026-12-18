@@ -214,7 +214,7 @@ export function formatRepairThaiMessage(repair: RepairTicketSummary): string {
   const displayCustomerName = cleanName.startsWith('คุณ') ? cleanName : `คุณ${cleanName}`;
 
   const lines = [
-    `🔧 แจ้งซ่อมรถไฟฟ้าใหม่! (${repair.code})`,
+    `🔧 แจ้งซ่อม / แจ้งงานใหม่! (${repair.code})`,
     `ชื่อลูกค้า: ${displayCustomerName}`,
     `เบอร์โทร: ${repair.phone}`,
     `ชนิดรถ: ${repair.vehicleLabel}`,
