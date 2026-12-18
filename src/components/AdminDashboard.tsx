@@ -113,7 +113,9 @@ export function AdminDashboard({
   const scopedRepairs =
     role === 'admin'
       ? repairs
-      : repairs.filter((r) => (r.branchCode || 'main') === shopInfo.branchCode);
+      : repairs.filter(
+          (r) => (r.branchCode || 'main').toLowerCase() === (shopInfo.branchCode || 'main').toLowerCase(),
+        );
 
   const activeJobs = scopedRepairs.filter((r) => r.status !== 'completed');
   const completedCount = scopedRepairs.filter((r) => r.status === 'completed').length;
@@ -337,8 +339,11 @@ export function AdminDashboard({
           {role === 'technician' && (
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
-              title="แตะเพื่อเปลี่ยนรูปโปรไฟล์ช่าง"
+              onClick={() => {
+                setActiveTab('settings');
+                setSettingsSection('profile');
+              }}
+              title="แตะเพื่อแก้ไขหน้าปก ชื่อศูนย์ และรูปโปรไฟล์"
               aria-label={`โปรไฟล์ช่าง${shopInfo.technicianName}`}
               className="flex items-center gap-2.5 pl-2 pr-1.5 py-1 rounded-2xl hover:bg-slate-50 transition-colors shrink-0 text-right group"
             >
@@ -752,10 +757,10 @@ export function AdminDashboard({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                    ข้อมูลช่าง &amp; โปรไฟล์
+                    หน้าปก &amp; ข้อมูลช่าง
                   </p>
                   <p className="text-[11px] text-slate-500 truncate">
-                    รูปโปรไฟล์, ชื่อ, รหัสผ่าน
+                    หน้าปก, ชื่อศูนย์, โปรไฟล์
                   </p>
                 </div>
               </button>
