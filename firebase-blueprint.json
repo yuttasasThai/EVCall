@@ -35,7 +35,7 @@
         "code": { "type": "string", "minLength": 3, "maxLength": 40 },
         "branchCode": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "branchName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "vehicleType": { "type": "string", "enum": ["ebike", "etrike", "emoto", "eother"] },
+        "vehicleType": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "vehicleLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
         "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "phone": { "type": "string", "minLength": 1, "maxLength": 30 },
@@ -80,6 +80,7 @@
         "technicianName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "technicianPhone": { "type": "string", "maxLength": 30 },
         "technicianAvatar": { "type": "string", "maxLength": 45000 },
+        "serviceTypes": { "type": "array" },
         "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
       },
       "required": ["branchCode", "branchName", "technicianName", "technicianPhone", "updatedAt"]

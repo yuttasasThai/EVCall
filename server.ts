@@ -422,13 +422,20 @@ async function startServer() {
       return;
     }
 
-    const vehicleType = body.vehicleType;
+    const rawVehicleType = typeof body.vehicleType === 'string' ? body.vehicleType.trim() : '';
+    const vehicleType = /^[a-zA-Z0-9_-]{1,64}$/.test(rawVehicleType)
+      ? rawVehicleType
+      : VALID_VEHICLES.has(rawVehicleType)
+        ? rawVehicleType
+        : '';
+    const rawVehicleLabel =
+      typeof body.vehicleLabel === 'string' ? body.vehicleLabel.trim().slice(0, 60) : '';
     const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : '';
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
     const issue = typeof body.issue === 'string' ? body.issue.trim() : '';
 
-    if (!vehicleType || !VALID_VEHICLES.has(vehicleType)) {
-      res.status(400).json({ error: 'กรุณาเลือกชนิดรถไฟฟ้าให้ถูกต้อง' });
+    if (!vehicleType) {
+      res.status(400).json({ error: 'กรุณาเลือกชนิดงานให้ถูกต้อง' });
       return;
     }
     if (!customerName || !phone || !issue) {
@@ -449,7 +456,7 @@ async function startServer() {
       branchCode: shopInfo.branchCode,
       branchName: shopInfo.branchName,
       vehicleType,
-      vehicleLabel: VEHICLE_LABELS[vehicleType],
+      vehicleLabel: rawVehicleLabel || VEHICLE_LABELS[vehicleType] || 'งานบริการ',
       customerName: customerName.slice(0, 100),
       phone: phone.slice(0, 30),
       issue: issue.slice(0, 500),
@@ -742,13 +749,21 @@ async function startServer() {
     'public/pwa-512x512.png',
     'public/pwa-maskable-512x512.png',
     'src/App.tsx',
+    'src/index.css',
     'src/main.tsx',
     'src/assets/images/tech_profile_avatar_1796963391458.jpg',
+    'src/components/ActiveTicketStatus.tsx',
     'src/components/AdminDashboard.tsx',
     'src/components/LineNotificationPanel.tsx',
     'src/components/PWAInstallButton.tsx',
+    'src/components/RepairDetailsModal.tsx',
+    'src/components/ServiceIcon.tsx',
+    'src/components/ServiceTypesManagerPanel.tsx',
     'src/components/SourceExportPanel.tsx',
     'src/components/TechnicianSettingsPanel.tsx',
+    'src/components/VehicleSelectorModal.tsx',
+    'src/constants/serviceIcons.ts',
+    'src/constants/vehicles.ts',
     'src/constants/version.ts',
     'src/hooks/usePWAInstall.ts',
     'src/hooks/useRepairSocket.ts',
