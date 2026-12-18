@@ -28,7 +28,7 @@ import {
   resolveServiceOption,
   type VehicleOption,
 } from './constants/vehicles';
-import { APP_NAME, APP_VERSION } from './constants/version';
+import { APP_NAME, APP_VERSION, DEFAULT_COVER_IMAGE_URL } from './constants/version';
 import { useRepairSocket } from './hooks/useRepairSocket';
 import {
   REPAIR_STATUS_STEPS,
@@ -50,7 +50,6 @@ import {
 
 const ACTIVE_TICKET_STORAGE_KEY = 'ev_care_active_ticket_id';
 const HISTORY_TICKETS_STORAGE_KEY = 'ev_care_ticket_history_ids';
-const COVER_IMAGE_URL = '/assets/aistudio/file_0000000091b08211a8a31cd9f15adfd2_e8b2ef93.png';
 
 function loadStoredTicketHistoryIds(branchCode: string): string[] {
   if (typeof window === 'undefined') return [];
@@ -155,8 +154,11 @@ export default function App() {
 
   const handleRepairCreated = useCallback(
     (repair: RepairTicket) => {
+      const targetBranch = (repair.branchCode || 'main').toLowerCase();
       const matchesTechBranch =
-        viewMode === 'technician' && Boolean(techToken) && (repair.branchCode || 'main') === branchCode;
+        viewMode === 'technician' &&
+        Boolean(techToken) &&
+        targetBranch === branchCode.toLowerCase();
       const matchesAdmin = viewMode === 'admin' && Boolean(adminToken) && !isBranchMode;
       if (matchesAdmin || matchesTechBranch) {
         alertedRepairIdsRef.current.add(repair.id);
@@ -184,8 +186,12 @@ export default function App() {
   });
 
   const activeTicket = repairs.find((r) => r.id === activeTicketId) ?? null;
+  const effectiveBranchCode =
+    !shopInfo.isNotFound && shopInfo.branchCode ? shopInfo.branchCode : branchCode;
 
-  const branchRepairs = repairs.filter((r) => (r.branchCode || 'main') === branchCode);
+  const branchRepairs = repairs.filter(
+    (r) => (r.branchCode || 'main').toLowerCase() === effectiveBranchCode.toLowerCase(),
+  );
   const inQueueRepairs = branchRepairs.filter((r) => r.status !== 'completed');
   const inQueueCount = inQueueRepairs.length;
   const waitingAcceptCount = inQueueRepairs.filter((r) => r.status === 'pending').length;
@@ -194,6 +200,10 @@ export default function App() {
   const personalHistoryTickets = historyTicketIds
     .map((id) => branchRepairs.find((r) => r.id === id))
     .filter((r): r is RepairTicket => Boolean(r));
+
+  useEffect(() => {
+    setCoverImageError(false);
+  }, [shopInfo.heroCoverImage]);
 
   useEffect(() => {
     if (!isLoading && activeTicketId && !activeTicket) {
@@ -217,7 +227,8 @@ export default function App() {
     const pendingInScope = repairs.filter(
       (r) =>
         r.status === 'pending' &&
-        (inAdmin || (r.branchCode || 'main') === branchCode),
+        (inAdmin ||
+          (r.branchCode || 'main').toLowerCase() === effectiveBranchCode.toLowerCase()),
     );
     const unalerted = pendingInScope.filter(
       (r) => !alertedRepairIdsRef.current.has(r.id),
@@ -237,6 +248,7 @@ export default function App() {
     techToken,
     triggerIncomingRepairAlert,
     viewMode,
+    effectiveBranchCode,
   ]);
 
   // 1.1 Arrival voice prompt after boot screen finishes: "กรุณากดปุ่ม เพื่อแจ้งซ่อม" (1-2 times max)
@@ -588,8 +600,12 @@ export default function App() {
             {!coverImageError ? (
               <div className="w-full max-w-xl rounded-2xl overflow-hidden bg-white border border-slate-200/90 shadow-xs p-1.5 sm:p-2.5">
                 <img
-                  src={COVER_IMAGE_URL}
-                  alt={`${APP_NAME} ช่างหน่อยชุมแพ รับซ่อมรถไฟฟ้า นอกสถานที่`}
+                  src={shopInfo.heroCoverImage?.trim() || DEFAULT_COVER_IMAGE_URL}
+                  alt={
+                    isBranchMode
+                      ? `${shopInfo.branchName} ศูนย์รับแจ้งซ่อม`
+                      : `${APP_NAME} ช่างหน่อยชุมแพ รับซ่อมรถไฟฟ้า นอกสถานที่`
+                  }
                   referrerPolicy="no-referrer"
                   onError={() => setCoverImageError(true)}
                   className="w-full h-auto max-h-[24dvh] sm:max-h-[230px] object-contain mx-auto block"
@@ -600,10 +616,11 @@ export default function App() {
             )}
 
             <div className="flex flex-col items-center w-full max-w-lg my-1 sm:my-2">
-              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight leading-snug text-balance">
-                ศูนย์รับแจ้งซ่อม
-                <br />
-                รถไฟฟ้า ประจำ อ.ชุมแพ
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight leading-snug text-balance whitespace-pre-line">
+                {shopInfo.heroTitle?.trim() ||
+                  (isBranchMode
+                    ? `ศูนย์รับแจ้งซ่อม\n${shopInfo.branchName}`
+                    : 'ศูนย์รับแจ้งซ่อม\nรถไฟฟ้า ประจำ อ.ชุมแพ')}
               </h1>
 
               <div className="my-4 sm:my-6">
