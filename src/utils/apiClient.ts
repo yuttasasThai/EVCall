@@ -22,6 +22,7 @@ import {
   type CreateRepairPayload,
   type PublicShopInfo,
   type RepairTicket,
+  type ServiceTypeItem,
   type ShopNotificationConfig,
   type StatusHistoryEntry,
   type TechnicianSettingsPayload,
@@ -82,6 +83,40 @@ function sanitizeBranchCode(branchCode?: string): string {
   return clean || 'main';
 }
 
+function sanitizeServiceTypesList(raw: unknown): ServiceTypeItem[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned: ServiceTypeItem[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<ServiceTypeItem>;
+    const id = String(obj.id || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 64);
+    const label = String(obj.label || '').trim().slice(0, 60);
+    if (!id || !label || seen.has(id)) continue;
+    seen.add(id);
+    const entry: ServiceTypeItem = {
+      id,
+      label,
+      shortLabel: String(obj.shortLabel || label).trim().slice(0, 40) || label.slice(0, 40),
+      iconKey: String(obj.iconKey || 'other')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 40) || 'other',
+      accentColor: String(obj.accentColor || '#0284c7').trim().slice(0, 20) || '#0284c7',
+      enabled: obj.enabled !== false,
+    };
+    if (typeof obj.imageUrl === 'string' && obj.imageUrl.trim()) {
+      entry.imageUrl = obj.imageUrl.trim().slice(0, 240);
+    }
+    cleaned.push(entry);
+    if (cleaned.length >= 40) break;
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo> {
   const code = sanitizeBranchCode(branchCode);
 
@@ -108,6 +143,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianName?: string;
           technicianPhone?: string;
           technicianAvatar?: string;
+          serviceTypes?: unknown;
         };
         return {
           branchCode: 'main',
@@ -115,6 +151,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianName: data.technicianName || DEFAULT_TECH_NAME,
           technicianPhone: data.technicianPhone ?? DEFAULT_TECH_PHONE,
           technicianAvatar: typeof data.technicianAvatar === 'string' ? data.technicianAvatar : '',
+          serviceTypes: sanitizeServiceTypesList(data.serviceTypes),
           isExpired: false,
           isNotFound: false,
           expiresAt: null,
@@ -160,6 +197,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       technicianName?: string;
       technicianPhone?: string;
       technicianAvatar?: string;
+      serviceTypes?: unknown;
     } | null = null;
     try {
       const sSnap = await getDoc(doc(db, 'shop_settings', code));
@@ -168,6 +206,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianName?: string;
           technicianPhone?: string;
           technicianAvatar?: string;
+          serviceTypes?: unknown;
         };
       }
     } catch (err) {
@@ -182,6 +221,7 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       technicianPhone: settingsData?.technicianPhone ?? branch.technicianPhone ?? '',
       technicianAvatar:
         typeof settingsData?.technicianAvatar === 'string' ? settingsData.technicianAvatar : '',
+      serviceTypes: sanitizeServiceTypesList(settingsData?.serviceTypes),
       isExpired: expired,
       isNotFound: false,
       expiresAt: branch.expiresAt,
@@ -246,10 +286,13 @@ export async function apiCreateRepair(
 
   const safeBranchCode = VALID_ID_REGEX.test(shop.branchCode) ? shop.branchCode : 'main';
   const safeBranchName = (shop.branchName || 'สาขาหลัก').trim().slice(0, 100) || 'สาขาหลัก';
+  const safeVehicleType = VALID_ID_REGEX.test(String(payload.vehicleType || ''))
+    ? String(payload.vehicleType).trim().slice(0, 64)
+    : 'eother';
   const safeVehicleLabel = (
-    VEHICLE_LABELS[payload.vehicleType] ||
     payload.vehicleLabel ||
-    'รถไฟฟ้า'
+    VEHICLE_LABELS[safeVehicleType] ||
+    'งานบริการ'
   )
     .trim()
     .slice(0, 60);
@@ -259,7 +302,7 @@ export async function apiCreateRepair(
     code: `EV-${datePart}-${String(nextSeq).padStart(3, '0')}`.slice(0, 40),
     branchCode: safeBranchCode,
     branchName: safeBranchName,
-    vehicleType: payload.vehicleType,
+    vehicleType: safeVehicleType,
     vehicleLabel: safeVehicleLabel,
     customerName: payload.customerName.trim().slice(0, 100) || 'ลูกค้า',
     phone: payload.phone.trim().slice(0, 30) || '-',
@@ -468,11 +511,8 @@ export async function migrateLegacyLocalRepairs(): Promise<number> {
           : createdAt;
 
       const vType =
-        ticket.vehicleType === 'ebike' ||
-        ticket.vehicleType === 'etrike' ||
-        ticket.vehicleType === 'emoto' ||
-        ticket.vehicleType === 'eother'
-          ? ticket.vehicleType
+        typeof ticket.vehicleType === 'string' && VALID_ID_REGEX.test(ticket.vehicleType)
+          ? ticket.vehicleType.slice(0, 64)
           : 'eother';
 
       const bCode = VALID_ID_REGEX.test(String(ticket.branchCode || ''))
@@ -689,11 +729,21 @@ export async function apiUpdateTechSettings(
   }
 
   const now = new Date().toISOString();
-  const safeTechName = payload.technicianName.trim().slice(0, 60) || DEFAULT_TECH_NAME;
-  const safeTechPhone = payload.technicianPhone.trim().slice(0, 30);
+  const currentShop = await apiGetShopInfo(code);
+
+  const safeTechName =
+    (typeof payload.technicianName === 'string'
+      ? payload.technicianName.trim()
+      : currentShop.technicianName
+    ).slice(0, 60) || DEFAULT_TECH_NAME;
+  const safeTechPhone = (
+    typeof payload.technicianPhone === 'string'
+      ? payload.technicianPhone.trim()
+      : currentShop.technicianPhone
+  ).slice(0, 30);
 
   let branchDocId: string | null = null;
-  let branchName = 'สาขาหลัก';
+  let branchName = currentShop.branchName && !currentShop.isNotFound ? currentShop.branchName : 'สาขาหลัก';
 
   if (code !== 'main') {
     try {
@@ -710,7 +760,7 @@ export async function apiUpdateTechSettings(
     }
   }
 
-  const settingsDoc: Record<string, string> = {
+  const settingsDoc: Record<string, unknown> = {
     branchCode: code,
     branchName,
     technicianName: safeTechName,
@@ -720,6 +770,18 @@ export async function apiUpdateTechSettings(
 
   if (typeof payload.technicianAvatar === 'string') {
     settingsDoc.technicianAvatar = payload.technicianAvatar.trim().slice(0, 45000);
+  } else if (currentShop.technicianAvatar) {
+    settingsDoc.technicianAvatar = currentShop.technicianAvatar.trim().slice(0, 45000);
+  }
+
+  if (payload.serviceTypes !== undefined) {
+    const cleaned = sanitizeServiceTypesList(payload.serviceTypes);
+    if (!cleaned || cleaned.length === 0) {
+      throw new Error('กรุณาเปิดใช้งานชนิดงานอย่างน้อย 1 รายการ');
+    }
+    settingsDoc.serviceTypes = cleaned;
+  } else if (currentShop.serviceTypes && currentShop.serviceTypes.length > 0) {
+    settingsDoc.serviceTypes = currentShop.serviceTypes;
   }
 
   try {
