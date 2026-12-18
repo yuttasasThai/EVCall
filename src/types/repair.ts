@@ -1,4 +1,14 @@
-export type VehicleTypeId = 'ebike' | 'etrike' | 'emoto' | 'eother';
+export type VehicleTypeId = 'ebike' | 'etrike' | 'emoto' | 'eother' | (string & {});
+
+export interface ServiceTypeItem {
+  id: string;
+  label: string;
+  shortLabel: string;
+  iconKey: string;
+  accentColor: string;
+  imageUrl?: string;
+  enabled?: boolean;
+}
 
 export type RepairStatus = 'pending' | 'accepted' | 'inspecting' | 'repairing' | 'completed';
 
@@ -56,6 +66,7 @@ export interface PublicShopInfo {
   technicianName: string;
   technicianPhone: string;
   technicianAvatar?: string;
+  serviceTypes?: ServiceTypeItem[];
   isExpired: boolean;
   isNotFound: boolean;
   expiresAt: string | null;
@@ -63,9 +74,10 @@ export interface PublicShopInfo {
 
 export interface TechnicianSettingsPayload {
   branchCode: string;
-  technicianName: string;
-  technicianPhone: string;
+  technicianName?: string;
+  technicianPhone?: string;
   technicianAvatar?: string;
+  serviceTypes?: ServiceTypeItem[];
   newPasscode?: string;
   currentPasscode?: string;
 }
@@ -169,7 +181,7 @@ export const REPAIR_STATUS_STEPS: StatusStepMeta[] = [
   },
 ];
 
-export const VEHICLE_LABELS: Record<VehicleTypeId, string> = {
+export const VEHICLE_LABELS: Record<string, string> = {
   ebike: 'จักรยานไฟฟ้า',
   etrike: 'สามล้อไฟฟ้า',
   emoto: 'มอไซไฟฟ้า',
