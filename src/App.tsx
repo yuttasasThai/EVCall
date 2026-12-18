@@ -21,8 +21,13 @@ import { BootScreen } from './components/BootScreen';
 import { RippleButton, RippleLayer, useInkRipple } from './components/InkRipple';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RepairDetailsModal } from './components/RepairDetailsModal';
+import { ServiceIconThumb } from './components/ServiceIcon';
 import { VehicleSelectorModal } from './components/VehicleSelectorModal';
-import { VEHICLE_OPTIONS, type VehicleOption } from './constants/vehicles';
+import {
+  getActiveCustomerServiceTypes,
+  resolveServiceOption,
+  type VehicleOption,
+} from './constants/vehicles';
 import { APP_NAME, APP_VERSION } from './constants/version';
 import { useRepairSocket } from './hooks/useRepairSocket';
 import {
@@ -357,10 +362,10 @@ export default function App() {
     speakThai('กรุณาเลือกชนิดรถที่จะแจ้ง');
   };
 
-  // 1.2 & 1.3 Select Vehicle -> speak chosen vehicle + details instruction
+  // 1.2 & 1.3 Select Vehicle / Job Type -> speak chosen type + details instruction
   const handleSelectVehicle = (vehicle: VehicleOption) => {
     setSelectedVehicle(vehicle);
-    speakThai(`ท่านได้เลือก รถ${vehicle.label}`);
+    speakThai(`ท่านได้เลือก ${vehicle.label}`);
     speakThai('โปรดกรอกรายละเอียด เสร็จแล้ว กดปุ่มแจ้งซ่อมที่ด้านล่าง', { queue: true });
   };
 
@@ -741,7 +746,11 @@ export default function App() {
                     ) : (
                       personalHistoryTickets.map((item) => {
                         const statusMeta = REPAIR_STATUS_STEPS.find((s) => s.id === item.status);
-                        const vehicleMeta = VEHICLE_OPTIONS.find((v) => v.id === item.vehicleType);
+                        const vehicleMeta = resolveServiceOption(
+                          item.vehicleType,
+                          shopInfo.serviceTypes,
+                          item.vehicleLabel,
+                        );
                         const isDone = item.status === 'completed';
                         return (
                           <button
@@ -751,18 +760,12 @@ export default function App() {
                             className="w-full min-h-[58px] px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-sky-50/60 active:bg-sky-100/60 transition-colors"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              {vehicleMeta ? (
-                                <img
-                                  src={vehicleMeta.imageUrl}
-                                  alt={item.vehicleLabel}
-                                  referrerPolicy="no-referrer"
-                                  className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200 p-0.5 shrink-0"
-                                />
-                              ) : (
-                                <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0">
-                                  <Wrench className="w-4 h-4 text-slate-500" />
-                                </div>
-                              )}
+                              <ServiceIconThumb
+                                iconKey={vehicleMeta.iconKey}
+                                imageUrl={vehicleMeta.imageUrl}
+                                label={item.vehicleLabel}
+                                size="xs"
+                              />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                                   <span className="font-mono-tabular">{item.code}</span>
@@ -809,10 +812,11 @@ export default function App() {
         )}
       </main>
 
-      {/* Popup 1: Horizontal Vehicle Type Selector */}
+      {/* Popup 1: Vehicle / Job Type Selector */}
       <AnimatePresence>
         {vehicleModalOpen && !selectedVehicle && (
           <VehicleSelectorModal
+            serviceTypes={getActiveCustomerServiceTypes(shopInfo.serviceTypes)}
             onSelect={handleSelectVehicle}
             onClose={() => setVehicleModalOpen(false)}
           />
