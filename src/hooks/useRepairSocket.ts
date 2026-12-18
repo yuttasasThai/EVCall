@@ -29,15 +29,24 @@ interface UseRepairSocketOptions {
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
+function normalizeCode(raw: string): string {
+  const clean = raw.trim() || 'main';
+  return clean.toLowerCase() === 'main' ? 'main' : clean;
+}
+
 export function useRepairSocket(options: UseRepairSocketOptions) {
   const { branchCode } = options;
+  const initialNormalized = normalizeCode(branchCode);
+
   const [repairs, setRepairs] = useState<RepairTicket[]>([]);
   const [shopInfo, setShopInfo] = useState<PublicShopInfo>({
-    branchCode,
-    branchName: branchCode === 'main' ? 'สาขาหลัก' : 'กำลังตรวจสอบสาขา...',
+    branchCode: initialNormalized,
+    branchName: initialNormalized === 'main' ? 'สาขาหลัก' : 'กำลังตรวจสอบสาขา...',
     technicianName: 'สมชาย',
     technicianPhone: '080-000-0000',
     technicianAvatar: '',
+    heroTitle: '',
+    heroCoverImage: '',
     isExpired: false,
     isNotFound: false,
     expiresAt: null,
@@ -45,8 +54,11 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
   const [isLoading, setIsLoading] = useState(true);
   const [isConnected, setIsConnected] = useState(false);
   const [isServerMode, setIsServerMode] = useState<boolean | null>(true);
+
   const knownRepairIdsRef = useRef<Set<string>>(new Set());
   const initialLoadedRef = useRef(false);
+  const globalRepairsMapRef = useRef<Map<string, RepairTicket>>(new Map());
+  const branchRepairsMapRef = useRef<Map<string, RepairTicket>>(new Map());
 
   const onCreatedRef = useRef(options.onRepairCreated);
   const onUpdatedRef = useRef(options.onRepairUpdated);
@@ -58,17 +70,32 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
   onBranchUpdatedRef.current = options.onBranchUpdated;
   onBranchDeletedRef.current = options.onBranchDeleted;
 
-  const upsertRepair = useCallback((incoming: RepairTicket) => {
-    setRepairs((prev) => {
-      const idx = prev.findIndex((item) => item.id === incoming.id);
-      if (idx === -1) {
-        return [incoming, ...prev];
-      }
-      const next = [...prev];
-      next[idx] = incoming;
-      return next;
-    });
+  const effectiveBranchCode =
+    !shopInfo.isNotFound && shopInfo.branchCode
+      ? normalizeCode(shopInfo.branchCode)
+      : initialNormalized;
+
+  const emitMergedRepairs = useCallback(() => {
+    const combined = new Map<string, RepairTicket>(globalRepairsMapRef.current);
+    for (const [id, item] of branchRepairsMapRef.current) {
+      combined.set(id, item);
+    }
+    const sorted = Array.from(combined.values()).sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
+    );
+    setRepairs(sorted);
   }, []);
+
+  const upsertRepair = useCallback(
+    (incoming: RepairTicket) => {
+      globalRepairsMapRef.current.set(incoming.id, incoming);
+      if (effectiveBranchCode !== 'main' && incoming.branchCode === effectiveBranchCode) {
+        branchRepairsMapRef.current.set(incoming.id, incoming);
+      }
+      emitMergedRepairs();
+    },
+    [effectiveBranchCode, emitMergedRepairs],
+  );
 
   const fetchShopInfo = useCallback(async () => {
     const info = await apiGetShopInfo(branchCode);
@@ -77,7 +104,18 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
 
   const fetchRepairs = useCallback(async (): Promise<{ total: number; recovered: number }> => {
     try {
-      const { repairs: list, recoveredCount } = await apiSyncAndFetchRepairs();
+      const { repairs: list, recoveredCount } = await apiSyncAndFetchRepairs(effectiveBranchCode);
+      const nextGlobal = new Map<string, RepairTicket>();
+      const nextBranch = new Map<string, RepairTicket>();
+      for (const item of list) {
+        nextGlobal.set(item.id, item);
+        if (effectiveBranchCode !== 'main' && item.branchCode === effectiveBranchCode) {
+          nextBranch.set(item.id, item);
+        }
+      }
+      globalRepairsMapRef.current = nextGlobal;
+      branchRepairsMapRef.current = nextBranch;
+
       if (initialLoadedRef.current) {
         for (const item of list) {
           if (!knownRepairIdsRef.current.has(item.id)) {
@@ -92,12 +130,19 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
       setRepairs(list);
       setIsConnected(true);
       setIsServerMode(true);
-      return { total: list.length, recovered: recoveredCount };
+      const scopedTotal =
+        effectiveBranchCode !== 'main'
+          ? list.filter(
+              (r) => (r.branchCode || 'main').toLowerCase() === effectiveBranchCode.toLowerCase(),
+            ).length
+          : list.length;
+      return { total: scopedTotal, recovered: recoveredCount };
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [effectiveBranchCode]);
 
+  // Global stream + branch info fetch
   useEffect(() => {
     void fetchShopInfo();
     void migrateLegacyLocalRepairs();
@@ -111,7 +156,12 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
     const unsubscribeRepairs = onSnapshot(
       repairsQuery,
       (snapshot) => {
-        const list = snapshot.docs.map((d) => d.data() as RepairTicket);
+        const nextMap = new Map<string, RepairTicket>();
+        for (const d of snapshot.docs) {
+          const ticket = d.data() as RepairTicket;
+          nextMap.set(ticket.id, ticket);
+        }
+        globalRepairsMapRef.current = nextMap;
 
         if (initialLoadedRef.current) {
           for (const change of snapshot.docChanges()) {
@@ -123,14 +173,17 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
               onUpdatedRef.current?.(ticket);
             } else if (change.type === 'removed') {
               knownRepairIdsRef.current.delete(ticket.id);
+              branchRepairsMapRef.current.delete(ticket.id);
             }
           }
         } else {
-          knownRepairIdsRef.current = new Set(list.map((r) => r.id));
+          for (const ticket of nextMap.values()) {
+            knownRepairIdsRef.current.add(ticket.id);
+          }
           initialLoadedRef.current = true;
         }
 
-        setRepairs(list);
+        emitMergedRepairs();
         setIsLoading(false);
         setIsConnected(true);
         setIsServerMode(true);
@@ -142,48 +195,113 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
       },
     );
 
-    const cleanCode = branchCode.trim() || 'main';
-    let unsubscribeSettings: (() => void) | undefined;
-    let unsubscribeBranch: (() => void) | undefined;
+    return () => {
+      unsubscribeRepairs();
+    };
+  }, [emitMergedRepairs, fetchShopInfo]);
 
-    if (VALID_ID_REGEX.test(cleanCode)) {
-      unsubscribeSettings = onSnapshot(
-        doc(db, 'shop_settings', cleanCode),
-        (snap) => {
-          if (snap.exists()) {
-            const data = snap.data() as {
-              branchName?: string;
-              technicianName?: string;
-              technicianPhone?: string;
-              technicianAvatar?: string;
-              serviceTypes?: ServiceTypeItem[];
-            };
-            setShopInfo((prev) => ({
-              ...prev,
-              branchName: data.branchName || prev.branchName,
-              technicianName: data.technicianName || prev.technicianName,
-              technicianPhone: data.technicianPhone ?? prev.technicianPhone,
-              technicianAvatar:
-                typeof data.technicianAvatar === 'string'
-                  ? data.technicianAvatar
-                  : prev.technicianAvatar,
-              serviceTypes:
-                Array.isArray(data.serviceTypes) && data.serviceTypes.length > 0
-                  ? data.serviceTypes
-                  : prev.serviceTypes,
-            }));
+  // Branch-scoped listeners (repairs for this branch + shop_settings + branch status)
+  useEffect(() => {
+    const cleanCode = effectiveBranchCode;
+    if (!VALID_ID_REGEX.test(cleanCode)) {
+      return;
+    }
+
+    let unsubscribeBranchRepairs: (() => void) | undefined;
+    if (cleanCode !== 'main') {
+      const branchRepairsQuery = query(
+        collection(db, 'repairs'),
+        where('branchCode', '==', cleanCode),
+        limit(150),
+      );
+      unsubscribeBranchRepairs = onSnapshot(
+        branchRepairsQuery,
+        (snapshot) => {
+          const nextMap = new Map<string, RepairTicket>();
+          for (const d of snapshot.docs) {
+            const ticket = d.data() as RepairTicket;
+            nextMap.set(ticket.id, ticket);
           }
+          branchRepairsMapRef.current = nextMap;
+
+          if (initialLoadedRef.current) {
+            for (const change of snapshot.docChanges()) {
+              const ticket = change.doc.data() as RepairTicket;
+              if (change.type === 'added' && !knownRepairIdsRef.current.has(ticket.id)) {
+                knownRepairIdsRef.current.add(ticket.id);
+                onCreatedRef.current?.(ticket);
+              } else if (change.type === 'modified') {
+                onUpdatedRef.current?.(ticket);
+              } else if (change.type === 'removed') {
+                knownRepairIdsRef.current.delete(ticket.id);
+                globalRepairsMapRef.current.delete(ticket.id);
+              }
+            }
+          } else {
+            for (const ticket of nextMap.values()) {
+              knownRepairIdsRef.current.add(ticket.id);
+            }
+          }
+
+          emitMergedRepairs();
+          setIsLoading(false);
+          setIsConnected(true);
+          setIsServerMode(true);
         },
         (error) => {
-          handleFirestoreError(error, OperationType.GET, `shop_settings/${cleanCode}`);
+          handleFirestoreError(error, OperationType.LIST, 'repairs');
         },
       );
+    } else {
+      branchRepairsMapRef.current.clear();
+    }
 
-      if (cleanCode !== 'main') {
-        unsubscribeBranch = onSnapshot(
-          query(collection(db, 'branches'), where('code', '==', cleanCode), limit(1)),
-          (snap) => {
-            if (snap.empty) {
+    const unsubscribeSettings = onSnapshot(
+      doc(db, 'shop_settings', cleanCode),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as {
+            branchName?: string;
+            technicianName?: string;
+            technicianPhone?: string;
+            technicianAvatar?: string;
+            heroTitle?: string;
+            heroCoverImage?: string;
+            serviceTypes?: ServiceTypeItem[];
+          };
+          setShopInfo((prev) => ({
+            ...prev,
+            branchName: data.branchName || prev.branchName,
+            technicianName: data.technicianName || prev.technicianName,
+            technicianPhone: data.technicianPhone ?? prev.technicianPhone,
+            technicianAvatar:
+              typeof data.technicianAvatar === 'string'
+                ? data.technicianAvatar
+                : prev.technicianAvatar,
+            heroTitle: typeof data.heroTitle === 'string' ? data.heroTitle : prev.heroTitle,
+            heroCoverImage:
+              typeof data.heroCoverImage === 'string'
+                ? data.heroCoverImage
+                : prev.heroCoverImage,
+            serviceTypes:
+              Array.isArray(data.serviceTypes) && data.serviceTypes.length > 0
+                ? data.serviceTypes
+                : prev.serviceTypes,
+          }));
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, `shop_settings/${cleanCode}`);
+      },
+    );
+
+    let unsubscribeBranch: (() => void) | undefined;
+    if (cleanCode !== 'main') {
+      unsubscribeBranch = onSnapshot(
+        query(collection(db, 'branches'), where('code', '==', cleanCode), limit(1)),
+        (snap) => {
+          if (snap.empty) {
+            if (cleanCode === cleanCode.toUpperCase()) {
               setShopInfo((prev) => ({
                 ...prev,
                 branchName: 'ไม่พบสาขา',
@@ -191,45 +309,45 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
                 isNotFound: true,
               }));
               onBranchDeletedRef.current?.(cleanCode);
-            } else {
-              const branch = snap.docs[0].data() as BranchLink;
-              const exp = Date.parse(branch.expiresAt);
-              const expired = !branch.isActive || Number.isNaN(exp) || Date.now() > exp;
-              setShopInfo((prev) => ({
-                ...prev,
-                branchCode: branch.code,
-                branchName: branch.branchName,
-                technicianName: branch.technicianName || prev.technicianName,
-                technicianPhone: branch.technicianPhone ?? prev.technicianPhone,
-                isExpired: expired,
-                isNotFound: false,
-                expiresAt: branch.expiresAt,
-              }));
-              onBranchUpdatedRef.current?.(branch);
             }
-          },
-          (error) => {
-            handleFirestoreError(error, OperationType.LIST, 'branches');
-          },
-        );
-      }
+          } else {
+            const branch = snap.docs[0].data() as BranchLink;
+            const exp = Date.parse(branch.expiresAt);
+            const expired = !branch.isActive || Number.isNaN(exp) || Date.now() > exp;
+            setShopInfo((prev) => ({
+              ...prev,
+              branchCode: branch.code,
+              branchName: branch.branchName,
+              technicianName: branch.technicianName || prev.technicianName,
+              technicianPhone: branch.technicianPhone ?? prev.technicianPhone,
+              isExpired: expired,
+              isNotFound: false,
+              expiresAt: branch.expiresAt,
+            }));
+            onBranchUpdatedRef.current?.(branch);
+          }
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, 'branches');
+        },
+      );
     }
 
     return () => {
-      unsubscribeRepairs();
-      unsubscribeSettings?.();
+      unsubscribeBranchRepairs?.();
+      unsubscribeSettings();
       unsubscribeBranch?.();
     };
-  }, [branchCode, fetchShopInfo]);
+  }, [effectiveBranchCode, emitMergedRepairs]);
 
   const createRepair = useCallback(
     async (payload: CreateRepairPayload): Promise<RepairTicket> => {
-      const created = await apiCreateRepair(payload, branchCode);
+      const created = await apiCreateRepair(payload, effectiveBranchCode);
       knownRepairIdsRef.current.add(created.id);
       upsertRepair(created);
       return created;
     },
-    [branchCode, upsertRepair],
+    [effectiveBranchCode, upsertRepair],
   );
 
   const updateRepair = useCallback(
@@ -249,20 +367,26 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
     async (id: string, authHeaders: Record<string, string> = {}): Promise<void> => {
       await apiDeleteRepair(id, authHeaders);
       knownRepairIdsRef.current.delete(id);
-      setRepairs((prev) => prev.filter((r) => r.id !== id));
+      globalRepairsMapRef.current.delete(id);
+      branchRepairsMapRef.current.delete(id);
+      emitMergedRepairs();
     },
-    [],
+    [emitMergedRepairs],
   );
 
-  const clearRepairs = useCallback(async (ids: string[]): Promise<number> => {
-    const count = await apiClearRepairs(ids);
-    const idSet = new Set(ids);
-    for (const id of ids) {
-      knownRepairIdsRef.current.delete(id);
-    }
-    setRepairs((prev) => prev.filter((r) => !idSet.has(r.id)));
-    return count;
-  }, []);
+  const clearRepairs = useCallback(
+    async (ids: string[]): Promise<number> => {
+      const count = await apiClearRepairs(ids);
+      for (const id of ids) {
+        knownRepairIdsRef.current.delete(id);
+        globalRepairsMapRef.current.delete(id);
+        branchRepairsMapRef.current.delete(id);
+      }
+      emitMergedRepairs();
+      return count;
+    },
+    [emitMergedRepairs],
+  );
 
   return {
     repairs,
