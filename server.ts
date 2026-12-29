@@ -769,6 +769,7 @@ async function startServer() {
     'src/hooks/useRepairSocket.ts',
     'src/types/repair.ts',
     'src/utils/apiClient.ts',
+    'src/utils/voice.ts',
   ];
 
   function getPackageVersion(): string {

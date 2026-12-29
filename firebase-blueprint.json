@@ -82,6 +82,8 @@
         "technicianAvatar": { "type": "string", "maxLength": 45000 },
         "heroTitle": { "type": "string", "maxLength": 120 },
         "heroCoverImage": { "type": "string", "maxLength": 180000 },
+        "voiceRepairButtonPrompt": { "type": "string", "maxLength": 200 },
+        "voiceSelectItemPrompt": { "type": "string", "maxLength": 200 },
         "serviceTypes": { "type": "array" },
         "updatedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
       },
