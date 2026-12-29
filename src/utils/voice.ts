@@ -113,12 +113,13 @@ export function speakThai(
   options: {
     queue?: boolean;
     rate?: number;
+    force?: boolean;
     onStart?: () => void;
     onDone?: () => void;
     onBlocked?: (reason?: string) => void;
   } = {},
 ): boolean {
-  if (!voiceEnabled) return false;
+  if (!voiceEnabled && !options.force) return false;
   if (!isSpeechSupported()) {
     options.onBlocked?.('unsupported');
     return false;

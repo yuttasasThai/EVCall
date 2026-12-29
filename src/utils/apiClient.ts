@@ -156,6 +156,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       technicianAvatar: '',
       heroTitle: '',
       heroCoverImage: '',
+      voiceRepairButtonPrompt: '',
+      voiceSelectItemPrompt: '',
       isExpired: true,
       isNotFound: true,
       expiresAt: null,
@@ -174,6 +176,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianAvatar?: string;
           heroTitle?: string;
           heroCoverImage?: string;
+          voiceRepairButtonPrompt?: string;
+          voiceSelectItemPrompt?: string;
           serviceTypes?: unknown;
         };
         return {
@@ -184,6 +188,10 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianAvatar: typeof data.technicianAvatar === 'string' ? data.technicianAvatar : '',
           heroTitle: typeof data.heroTitle === 'string' ? data.heroTitle : '',
           heroCoverImage: typeof data.heroCoverImage === 'string' ? data.heroCoverImage : '',
+          voiceRepairButtonPrompt:
+            typeof data.voiceRepairButtonPrompt === 'string' ? data.voiceRepairButtonPrompt : '',
+          voiceSelectItemPrompt:
+            typeof data.voiceSelectItemPrompt === 'string' ? data.voiceSelectItemPrompt : '',
           serviceTypes: sanitizeServiceTypesList(data.serviceTypes),
           isExpired: false,
           isNotFound: false,
@@ -198,6 +206,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
         technicianAvatar: '',
         heroTitle: '',
         heroCoverImage: '',
+        voiceRepairButtonPrompt: '',
+        voiceSelectItemPrompt: '',
         isExpired: false,
         isNotFound: false,
         expiresAt: null,
@@ -218,6 +228,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
         technicianAvatar: '',
         heroTitle: '',
         heroCoverImage: '',
+        voiceRepairButtonPrompt: '',
+        voiceSelectItemPrompt: '',
         isExpired: true,
         isNotFound: true,
         expiresAt: null,
@@ -235,6 +247,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       technicianAvatar?: string;
       heroTitle?: string;
       heroCoverImage?: string;
+      voiceRepairButtonPrompt?: string;
+      voiceSelectItemPrompt?: string;
       serviceTypes?: unknown;
     } | null = null;
     try {
@@ -246,6 +260,8 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
           technicianAvatar?: string;
           heroTitle?: string;
           heroCoverImage?: string;
+          voiceRepairButtonPrompt?: string;
+          voiceSelectItemPrompt?: string;
           serviceTypes?: unknown;
         };
       }
@@ -264,6 +280,14 @@ export async function apiGetShopInfo(branchCode: string): Promise<PublicShopInfo
       heroTitle: typeof settingsData?.heroTitle === 'string' ? settingsData.heroTitle : '',
       heroCoverImage:
         typeof settingsData?.heroCoverImage === 'string' ? settingsData.heroCoverImage : '',
+      voiceRepairButtonPrompt:
+        typeof settingsData?.voiceRepairButtonPrompt === 'string'
+          ? settingsData.voiceRepairButtonPrompt
+          : '',
+      voiceSelectItemPrompt:
+        typeof settingsData?.voiceSelectItemPrompt === 'string'
+          ? settingsData.voiceSelectItemPrompt
+          : '',
       serviceTypes: sanitizeServiceTypesList(settingsData?.serviceTypes),
       isExpired: expired,
       isNotFound: false,
@@ -860,6 +884,18 @@ export async function apiUpdateTechSettings(
     settingsDoc.heroCoverImage = payload.heroCoverImage.trim().slice(0, 180000);
   } else if (currentShop.heroCoverImage) {
     settingsDoc.heroCoverImage = currentShop.heroCoverImage.trim().slice(0, 180000);
+  }
+
+  if (typeof payload.voiceRepairButtonPrompt === 'string') {
+    settingsDoc.voiceRepairButtonPrompt = payload.voiceRepairButtonPrompt.trim().slice(0, 200);
+  } else if (currentShop.voiceRepairButtonPrompt) {
+    settingsDoc.voiceRepairButtonPrompt = currentShop.voiceRepairButtonPrompt.trim().slice(0, 200);
+  }
+
+  if (typeof payload.voiceSelectItemPrompt === 'string') {
+    settingsDoc.voiceSelectItemPrompt = payload.voiceSelectItemPrompt.trim().slice(0, 200);
+  } else if (currentShop.voiceSelectItemPrompt) {
+    settingsDoc.voiceSelectItemPrompt = currentShop.voiceSelectItemPrompt.trim().slice(0, 200);
   }
 
   if (payload.serviceTypes !== undefined) {
