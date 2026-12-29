@@ -757,10 +757,10 @@ export function AdminDashboard({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                    หน้าปก &amp; ข้อมูลช่าง
+                    หน้าปก, เสียง &amp; ข้อมูลช่าง
                   </p>
                   <p className="text-[11px] text-slate-500 truncate">
-                    หน้าปก, ชื่อศูนย์, โปรไฟล์
+                    หน้าปก, ชื่อศูนย์, เสียงเตือน
                   </p>
                 </div>
               </button>

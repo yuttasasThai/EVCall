@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import defaultTechAvatar from '../assets/images/tech_profile_avatar_1796963391458.jpg';
-import { DEFAULT_COVER_IMAGE_URL } from '../constants/version';
+import {
+  DEFAULT_COVER_IMAGE_URL,
+  DEFAULT_VOICE_REPAIR_BUTTON_PROMPT,
+  DEFAULT_VOICE_SELECT_ITEM_PROMPT,
+} from '../constants/version';
 import type { PublicShopInfo } from '../types/repair';
 import { apiUpdateTechSettings } from '../utils/apiClient';
 import { speakThai } from '../utils/voice';
@@ -114,6 +118,18 @@ async function resizeCoverImageToDataUrl(file: File): Promise<string> {
   }
 }
 
+const REPAIR_BUTTON_VOICE_PRESETS = [
+  'กรุณากดปุ่ม เพื่อแจ้งซ่อม',
+  'กรุณากดปุ่ม เพื่อแจ้งงานบริการ',
+  'แตะปุ่มเพื่อเรียกช่างนอกสถานที่',
+];
+
+const SELECT_ITEM_VOICE_PRESETS = [
+  'กรุณาเลือกชนิดรถที่จะแจ้ง',
+  'กรุณาเลือกรายการที่ต้องการแจ้งซ่อม',
+  'กรุณาเลือกประเภทงานบริการ',
+];
+
 export function TechnicianSettingsPanel({
   shopInfo,
   authHeaders,
@@ -124,6 +140,12 @@ export function TechnicianSettingsPanel({
   const [technicianAvatar, setTechnicianAvatar] = useState(shopInfo.technicianAvatar || '');
   const [heroTitle, setHeroTitle] = useState(shopInfo.heroTitle || '');
   const [heroCoverImage, setHeroCoverImage] = useState(shopInfo.heroCoverImage || '');
+  const [voiceRepairButtonPrompt, setVoiceRepairButtonPrompt] = useState(
+    shopInfo.voiceRepairButtonPrompt || '',
+  );
+  const [voiceSelectItemPrompt, setVoiceSelectItemPrompt] = useState(
+    shopInfo.voiceSelectItemPrompt || '',
+  );
   const [newPasscode, setNewPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [saving, setSaving] = useState(false);
@@ -142,6 +164,8 @@ export function TechnicianSettingsPanel({
     setTechnicianAvatar(shopInfo.technicianAvatar || '');
     setHeroTitle(shopInfo.heroTitle || '');
     setHeroCoverImage(shopInfo.heroCoverImage || '');
+    setVoiceRepairButtonPrompt(shopInfo.voiceRepairButtonPrompt || '');
+    setVoiceSelectItemPrompt(shopInfo.voiceSelectItemPrompt || '');
   }, [
     shopInfo.branchCode,
     shopInfo.technicianName,
@@ -149,6 +173,8 @@ export function TechnicianSettingsPanel({
     shopInfo.technicianAvatar,
     shopInfo.heroTitle,
     shopInfo.heroCoverImage,
+    shopInfo.voiceRepairButtonPrompt,
+    shopInfo.voiceSelectItemPrompt,
   ]);
 
   const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -187,7 +213,7 @@ export function TechnicianSettingsPanel({
 
   const handlePreviewVoice = () => {
     const name = technicianName.trim() || 'สมชาย';
-    speakThai(`ช่าง${name} ขอบคุณคับ จะรีบติดต่อกลับโดยเร็ว`);
+    speakThai(`ช่าง${name} ขอบคุณคับ จะรีบติดต่อกลับโดยเร็ว`, { force: true });
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -223,6 +249,8 @@ export function TechnicianSettingsPanel({
           technicianAvatar,
           heroTitle: heroTitle.trim().slice(0, 120),
           heroCoverImage,
+          voiceRepairButtonPrompt: voiceRepairButtonPrompt.trim().slice(0, 200),
+          voiceSelectItemPrompt: voiceSelectItemPrompt.trim().slice(0, 200),
           newPasscode: newPasscode.trim() || undefined,
         },
         authHeaders,
@@ -233,7 +261,7 @@ export function TechnicianSettingsPanel({
       setConfirmPasscode('');
       setMessage({
         type: 'ok',
-        text: 'บันทึกการตั้งค่าสาขาเรียบร้อย หน้าปก ชื่อศูนย์รับแจ้งซ่อม และโปรไฟล์ช่างถูกอัปเดตทันที',
+        text: 'บันทึกการตั้งค่าเรียบร้อย หน้าปก ชื่อศูนย์ เสียงเตือน และโปรไฟล์ช่างถูกอัปเดตทันที',
       });
     } catch (err) {
       setMessage({
@@ -256,7 +284,7 @@ export function TechnicianSettingsPanel({
             ตั้งค่าหน้าปก ชื่อศูนย์ และข้อมูลช่าง ({shopInfo.branchName})
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            ปรับแต่งรูปหน้าปกและชื่อศูนย์รับแจ้งซ่อมที่แสดงในหน้าแรกของลิงก์นี้ พร้อมรูปโปรไฟล์ช่างและรหัสผ่าน
+            ปรับแต่งรูปหน้าปก ชื่อศูนย์รับแจ้งซ่อม ข้อความเสียงเตือนสำหรับงานซ่อมแต่ละประเภท พร้อมรูปโปรไฟล์ช่างและรหัสผ่าน
           </p>
         </div>
       </div>
@@ -426,6 +454,139 @@ export function TechnicianSettingsPanel({
               />
             </div>
           </div>
+        </div>
+
+        {/* Customizable Voice Prompts for Any Repair Type */}
+        <div className="rounded-2xl border border-indigo-200/90 bg-indigo-50/40 p-3.5 sm:p-4 space-y-4">
+          <div>
+            <h3 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
+              <Volume2 className="w-4 h-4 text-indigo-600" />
+              กำหนดเสียงเตือนหน้าลูกค้าเอง (ปรับใช้กับงานซ่อมอื่นได้)
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              แก้ไขข้อความเสียงพูดสำหรับปุ่มแจ้งซ่อมหน้าแรก และหน้าเลือกรายการแจ้งซ่อมได้ตามประเภทธุรกิจของคุณ
+            </p>
+          </div>
+
+          {/* 1. Home repair button voice prompt */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="set-voice-repair-btn"
+                className="text-xs font-semibold text-slate-800"
+              >
+                เสียงเตือนของปุ่มแจ้งซ่อม (หน้าแรก)
+              </label>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {voiceRepairButtonPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => setVoiceRepairButtonPrompt('')}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    ค่าเริ่มต้น
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakThai(
+                      voiceRepairButtonPrompt.trim() || DEFAULT_VOICE_REPAIR_BUTTON_PROMPT,
+                      { force: true },
+                    )
+                  }
+                  className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100 inline-flex items-center gap-1"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  ทดสอบเสียง
+                </button>
+              </div>
+            </div>
+            <input
+              id="set-voice-repair-btn"
+              type="text"
+              maxLength={200}
+              value={voiceRepairButtonPrompt}
+              onChange={(e) => setVoiceRepairButtonPrompt(e.target.value)}
+              placeholder={DEFAULT_VOICE_REPAIR_BUTTON_PROMPT}
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {REPAIR_BUTTON_VOICE_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setVoiceRepairButtonPrompt(preset)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200/80 text-[11px] font-medium text-indigo-800 hover:bg-indigo-100 transition-colors"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 2. Category selection modal voice prompt */}
+          <div className="space-y-1.5 pt-2 border-t border-indigo-200/60">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="set-voice-select-item"
+                className="text-xs font-semibold text-slate-800"
+              >
+                เสียงเตือนของหน้าเลือกรายการแจ้ง
+              </label>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {voiceSelectItemPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => setVoiceSelectItemPrompt('')}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    ค่าเริ่มต้น
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    speakThai(
+                      voiceSelectItemPrompt.trim() || DEFAULT_VOICE_SELECT_ITEM_PROMPT,
+                      { force: true },
+                    )
+                  }
+                  className="min-h-[30px] px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100 inline-flex items-center gap-1"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  ทดสอบเสียง
+                </button>
+              </div>
+            </div>
+            <input
+              id="set-voice-select-item"
+              type="text"
+              maxLength={200}
+              value={voiceSelectItemPrompt}
+              onChange={(e) => setVoiceSelectItemPrompt(e.target.value)}
+              placeholder={DEFAULT_VOICE_SELECT_ITEM_PROMPT}
+              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {SELECT_ITEM_VOICE_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setVoiceSelectItemPrompt(preset)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200/80 text-[11px] font-medium text-indigo-800 hover:bg-indigo-100 transition-colors"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            หากเว้นว่างช่องใด ระบบจะใช้ข้อความเริ่มต้นอัตโนมัติ (สูงสุด 200 ตัวอักษรต่อช่อง)
+          </p>
         </div>
 
         {/* Voice Thank-you Preview */}
