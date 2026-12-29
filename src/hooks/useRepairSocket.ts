@@ -47,6 +47,8 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
     technicianAvatar: '',
     heroTitle: '',
     heroCoverImage: '',
+    voiceRepairButtonPrompt: '',
+    voiceSelectItemPrompt: '',
     isExpired: false,
     isNotFound: false,
     expiresAt: null,
@@ -267,6 +269,8 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
             technicianAvatar?: string;
             heroTitle?: string;
             heroCoverImage?: string;
+            voiceRepairButtonPrompt?: string;
+            voiceSelectItemPrompt?: string;
             serviceTypes?: ServiceTypeItem[];
           };
           setShopInfo((prev) => ({
@@ -283,6 +287,14 @@ export function useRepairSocket(options: UseRepairSocketOptions) {
               typeof data.heroCoverImage === 'string'
                 ? data.heroCoverImage
                 : prev.heroCoverImage,
+            voiceRepairButtonPrompt:
+              typeof data.voiceRepairButtonPrompt === 'string'
+                ? data.voiceRepairButtonPrompt
+                : prev.voiceRepairButtonPrompt,
+            voiceSelectItemPrompt:
+              typeof data.voiceSelectItemPrompt === 'string'
+                ? data.voiceSelectItemPrompt
+                : prev.voiceSelectItemPrompt,
             serviceTypes:
               Array.isArray(data.serviceTypes) && data.serviceTypes.length > 0
                 ? data.serviceTypes
