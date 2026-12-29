@@ -68,6 +68,8 @@ export interface PublicShopInfo {
   technicianAvatar?: string;
   heroTitle?: string;
   heroCoverImage?: string;
+  voiceRepairButtonPrompt?: string;
+  voiceSelectItemPrompt?: string;
   serviceTypes?: ServiceTypeItem[];
   isExpired: boolean;
   isNotFound: boolean;
@@ -81,6 +83,8 @@ export interface TechnicianSettingsPayload {
   technicianAvatar?: string;
   heroTitle?: string;
   heroCoverImage?: string;
+  voiceRepairButtonPrompt?: string;
+  voiceSelectItemPrompt?: string;
   serviceTypes?: ServiceTypeItem[];
   newPasscode?: string;
   currentPasscode?: string;
