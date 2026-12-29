@@ -28,7 +28,13 @@ import {
   resolveServiceOption,
   type VehicleOption,
 } from './constants/vehicles';
-import { APP_NAME, APP_VERSION, DEFAULT_COVER_IMAGE_URL } from './constants/version';
+import {
+  APP_NAME,
+  APP_VERSION,
+  DEFAULT_COVER_IMAGE_URL,
+  DEFAULT_VOICE_REPAIR_BUTTON_PROMPT,
+  DEFAULT_VOICE_SELECT_ITEM_PROMPT,
+} from './constants/version';
 import { useRepairSocket } from './hooks/useRepairSocket';
 import {
   REPAIR_STATUS_STEPS,
@@ -113,6 +119,7 @@ export default function App() {
   const [coverImageError, setCoverImageError] = useState<boolean>(false);
 
   const arrivalVoiceCountRef = useRef(0);
+  const voiceRepairPromptRef = useRef<string>(DEFAULT_VOICE_REPAIR_BUTTON_PROMPT);
   const handleBootComplete = useCallback(() => setBootDone(true), []);
   const {
     ripples: mainBtnRipples,
@@ -200,6 +207,12 @@ export default function App() {
   const personalHistoryTickets = historyTicketIds
     .map((id) => branchRepairs.find((r) => r.id === id))
     .filter((r): r is RepairTicket => Boolean(r));
+
+  const resolvedRepairButtonPrompt =
+    shopInfo.voiceRepairButtonPrompt?.trim() || DEFAULT_VOICE_REPAIR_BUTTON_PROMPT;
+  const resolvedSelectItemPrompt =
+    shopInfo.voiceSelectItemPrompt?.trim() || DEFAULT_VOICE_SELECT_ITEM_PROMPT;
+  voiceRepairPromptRef.current = resolvedRepairButtonPrompt;
 
   useEffect(() => {
     setCoverImageError(false);
@@ -303,7 +316,7 @@ export default function App() {
 
     const speakArrival = () => {
       if (cancelled || arrivalVoiceCountRef.current >= 2) return;
-      speakThai('กรุณากดปุ่ม เพื่อแจ้งซ่อม', {
+      speakThai(voiceRepairPromptRef.current, {
         onStart: () => {
           if (cancelled) return;
           detachGestureFallback();
@@ -357,7 +370,7 @@ export default function App() {
         !selectedVehicle &&
         arrivalVoiceCountRef.current === 0
       ) {
-        speakThai('กรุณากดปุ่ม เพื่อแจ้งซ่อม', {
+        speakThai(resolvedRepairButtonPrompt, {
           onStart: () => {
             arrivalVoiceCountRef.current = 1;
           },
@@ -366,12 +379,12 @@ export default function App() {
     }
   };
 
-  // 1.2 Open Vehicle Selector -> speak prompt
+  // 1.2 Open Vehicle / Category Selector -> speak custom prompt
   const handleOpenVehicleModal = () => {
     arrivalVoiceCountRef.current = 2; // Stop arrival reminders once user interacts
     unlockSpeechAudio({ audioOnly: true });
     setVehicleModalOpen(true);
-    speakThai('กรุณาเลือกชนิดรถที่จะแจ้ง');
+    speakThai(resolvedSelectItemPrompt);
   };
 
   // 1.2 & 1.3 Select Vehicle / Job Type -> speak chosen type + details instruction
