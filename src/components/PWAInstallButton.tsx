@@ -1,14 +1,28 @@
-import { Download, MoreVertical, Share, Smartphone, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, MoreVertical, Share, Smartphone, X } from 'lucide-react';
 import { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { getShortcutTargetUrl, isSubBranchCode } from '../utils/pwaManifest';
 
-export function PWAInstallButton() {
+interface PWAInstallButtonProps {
+  branchCode?: string;
+  branchName?: string;
+}
+
+export function PWAInstallButton({ branchCode, branchName }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   if (isInstalled) {
     return null;
   }
+
+  const isBranch = isSubBranchCode(branchCode);
+  const cleanCode = (branchCode || '').trim();
+  const displayName = isBranch
+    ? (branchName || '').trim() || `สาขา ${cleanCode}`
+    : 'EV Care';
+  const targetUrl = getShortcutTargetUrl(branchCode);
 
   const handleClick = async () => {
     if (isInstallable) {
@@ -17,6 +31,16 @@ export function PWAInstallButton() {
       return;
     }
     setShowGuide(true);
+  };
+
+  const handleCopyTargetUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(targetUrl);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Clipboard unavailable in restricted browser contexts
+    }
   };
 
   return (
@@ -29,24 +53,26 @@ export function PWAInstallButton() {
         <div className="flex items-center gap-2.5 min-w-0">
           <img
             src="/pwa-192x192.png"
-            alt="ไอคอนทางลัด EV Care"
+            alt={`ไอคอนทางลัด ${displayName}`}
             className="w-9 h-9 rounded-full object-cover shrink-0 shadow-xs"
           />
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-semibold text-slate-900 leading-tight">
-              เพิ่มปุ่มทางลัดลงหน้าจอมือถือ
+              {isBranch ? 'เพิ่มปุ่มทางลัดของสาขานี้ลงหน้าจอมือถือ' : 'เพิ่มปุ่มทางลัดลงหน้าจอมือถือ'}
             </p>
             <p className="text-[11px] sm:text-xs text-slate-500 truncate mt-0.5">
-              {isInstallable
-                ? 'แตะเพื่อติดตั้งไอคอนแจ้งซ่อมบนหน้าจอหลัก'
-                : 'สร้างไอคอนแจ้งซ่อมไว้ที่หน้าจอโทรศัพท์'}
+              {isBranch
+                ? `เปิดตรงไปที่สาขา ${displayName} (${cleanCode})`
+                : isInstallable
+                  ? 'แตะเพื่อติดตั้งไอคอนแจ้งซ่อมบนหน้าจอหลัก'
+                  : 'สร้างไอคอนแจ้งซ่อมไว้ที่หน้าจอโทรศัพท์'}
             </p>
           </div>
         </div>
 
         <span className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
           <Download className="w-3.5 h-3.5" />
-          สร้างทางลัด
+          {isBranch ? 'สร้างทางลัดสาขา' : 'สร้างทางลัด'}
         </span>
       </button>
 
@@ -64,7 +90,9 @@ export function PWAInstallButton() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sky-700 font-bold text-sm">
                 <Smartphone className="w-4 h-4" />
-                <span id="shortcut-guide-title">สร้างปุ่มทางลัดหน้าจอมือถือ</span>
+                <span id="shortcut-guide-title">
+                  {isBranch ? 'สร้างปุ่มทางลัดลิงก์สาขา' : 'สร้างปุ่มทางลัดหน้าจอมือถือ'}
+                </span>
               </div>
               <button
                 type="button"
@@ -76,14 +104,44 @@ export function PWAInstallButton() {
               </button>
             </div>
 
-            <div className="flex flex-col items-center gap-2 py-2">
+            <div className="flex flex-col items-center gap-2 py-1">
               <img
                 src="/pwa-192x192.png"
-                alt="ไอคอนปุ่มแจ้งซ่อม EV Care"
+                alt={`ไอคอนปุ่มแจ้งซ่อม ${displayName}`}
                 className="w-20 h-20 rounded-2xl shadow-md border border-slate-100 bg-white p-1"
               />
-              <span className="text-xs font-semibold text-slate-700">EV Care · ไอคอนทางลัด</span>
+              <span className="text-xs font-semibold text-slate-700">
+                {displayName} · ไอคอนทางลัด
+              </span>
             </div>
+
+            {isBranch && (
+              <div className="text-left rounded-2xl border border-sky-200 bg-sky-50/70 p-3 space-y-2">
+                <p className="text-[11px] font-semibold text-sky-800">
+                  ลิงก์ปลายทางของไอคอนนี้:
+                </p>
+                <p className="text-[11px] font-mono-tabular text-slate-800 break-all bg-white rounded-lg border border-sky-100 px-2.5 py-1.5">
+                  {targetUrl}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyTargetUrl()}
+                  className="w-full min-h-[36px] rounded-xl bg-white border border-sky-200 text-sky-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-sky-100/60 transition-colors"
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      คัดลอกลิงก์สาขาแล้ว
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      คัดลอกลิงก์สาขา
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
 
             {isIOS ? (
               <div className="text-left text-xs sm:text-sm text-slate-600 bg-slate-50 rounded-2xl p-3.5 space-y-2 border border-slate-200/80">
@@ -123,6 +181,15 @@ export function PWAInstallButton() {
               </div>
             )}
 
+            {isBranch && (
+              <div className="flex items-start gap-2 text-left rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  หากเคยสร้างไอคอนจากเวอร์ชันเดิมแล้วเปิดไปหน้าแอดมิน กรุณาลบไอคอนเก่าบนหน้าจอแล้วสร้างใหม่อีกครั้ง
+                </span>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setShowGuide(false)}
@@ -136,3 +203,4 @@ export function PWAInstallButton() {
     </>
   );
 }
+
