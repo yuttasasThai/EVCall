@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { handleLineNotifyRequest } from './api/line-notify.ts';
+import { handleManifestRequest } from './api/manifest.ts';
 import type {
   BranchLink,
   CreateBranchPayload,
@@ -223,6 +224,11 @@ async function startServer() {
   // LINE Messaging API & Webhook Notification Relay (shared handler with Vercel Serverless)
   app.post('/api/line-notify', (req, res) => {
     void handleLineNotifyRequest(req, res);
+  });
+
+  // Dynamic Web App Manifest per branch so home-screen shortcuts launch the exact branch link
+  app.get('/api/manifest', (req, res) => {
+    void handleManifestRequest(req, res);
   });
 
   // Public Shop / Branch Info (for TTS technician name, phone button, and branch expiry status)
@@ -734,6 +740,7 @@ async function startServer() {
   const PATCH_VERSION_BASE = '1.5.2';
   const LATEST_PATCH_FILES = [
     'api/line-notify.ts',
+    'api/manifest.ts',
     'firebase-blueprint.json',
     'firestore.rules',
     'index.html',
@@ -769,6 +776,7 @@ async function startServer() {
     'src/hooks/useRepairSocket.ts',
     'src/types/repair.ts',
     'src/utils/apiClient.ts',
+    'src/utils/pwaManifest.ts',
     'src/utils/voice.ts',
   ];
 

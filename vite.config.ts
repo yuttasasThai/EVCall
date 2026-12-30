@@ -90,6 +90,25 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Ensures branch links (/?branch=CODE) request /api/manifest?branch=CODE
+      // before Chrome evaluates PWA installability, preventing shortcuts from
+      // binding to the main/Admin start_url ('/').
+      {
+        name: 'dynamic-branch-manifest',
+        enforce: 'post',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html: string): string {
+            const manifestLoader =
+              `<script>(function(){try{var b=(new URLSearchParams(window.location.search).get('branch')||'').trim();var href='/manifest.webmanifest';if(b&&b.toLowerCase()!=='main'&&/^[a-zA-Z0-9_-]{1,64}$/.test(b)){href='/api/manifest?branch='+encodeURIComponent(b);}var l=document.querySelector('link[rel="manifest"]');if(l){l.setAttribute('href',href);}else{l=document.createElement('link');l.rel='manifest';l.href=href;document.head.appendChild(l);}}catch(e){}})();</script>`;
+            const withoutStaticManifest = html.replace(
+              /\s*<link[^>]*rel=["']manifest["'][^>]*>\s*/gi,
+              '\n    ',
+            );
+            return withoutStaticManifest.replace('</head>', `  ${manifestLoader}\n  </head>`);
+          },
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
