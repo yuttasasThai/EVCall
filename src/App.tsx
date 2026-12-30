@@ -41,6 +41,7 @@ import {
   type CreateRepairPayload,
   type RepairTicket,
 } from './types/repair';
+import { syncBranchPwaMetadata } from './utils/pwaManifest';
 import {
   formatThaiDateTime,
   playAlertChime,
@@ -217,6 +218,12 @@ export default function App() {
   useEffect(() => {
     setCoverImageError(false);
   }, [shopInfo.heroCoverImage]);
+
+  useEffect(() => {
+    if (!shopInfo.isNotFound) {
+      syncBranchPwaMetadata(effectiveBranchCode, shopInfo.branchName);
+    }
+  }, [effectiveBranchCode, shopInfo.branchName, shopInfo.isNotFound]);
 
   useEffect(() => {
     if (!isLoading && activeTicketId && !activeTicket) {
@@ -831,7 +838,10 @@ export default function App() {
               </section>
 
               {/* Phone Home-Screen Shortcut Install Bar */}
-              <PWAInstallButton />
+              <PWAInstallButton
+                branchCode={effectiveBranchCode}
+                branchName={shopInfo.branchName}
+              />
 
               {/* Program Version displayed cleanly on Main Screen */}
               <footer className="text-[11px] sm:text-xs text-slate-400 font-mono-tabular break-words text-center">
